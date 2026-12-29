@@ -143,6 +143,7 @@
 <script src="room1.js"></script>
 <script src="room2.js"></script>
 <script src="room3.js"></script>
+<script src="room4.js"></script>
 <script>
 (() => {
   const isTouchDevice = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
@@ -390,7 +391,6 @@
     const coreMat = new THREE.MeshBasicMaterial({ color: 0x35d6ff });
     const warnMat = new THREE.MeshBasicMaterial({ color: 0xffa62b });
 
-    // Left leg pivot (hip)
     const legLPivot = new THREE.Group();
     legLPivot.position.set(-0.13, 0.78, 0);
     const legL = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.72, 0.2), suitMat);
@@ -399,7 +399,6 @@
     bootL.position.set(0, -0.7, -0.03);
     legLPivot.add(legL, bootL);
 
-    // Right leg pivot (hip)
     const legRPivot = new THREE.Group();
     legRPivot.position.set(0.13, 0.78, 0);
     const legR = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.72, 0.2), suitMat);
@@ -408,7 +407,6 @@
     bootR.position.set(0, -0.7, -0.03);
     legRPivot.add(legR, bootR);
 
-    // Upper body (bobs with steps)
     const upperBody = new THREE.Group();
 
     const torso = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.62, 0.28), suitMat);
@@ -426,14 +424,12 @@
     const shR = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.14, 0.26), darkMat);
     shR.position.set(0.31, 1.32, 0);
 
-    // Left arm pivot
     const armLPivot = new THREE.Group();
     armLPivot.position.set(-0.33, 1.29, 0);
     const armL = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.54, 0.16), suitMat);
     armL.position.set(0, -0.27, 0);
     armLPivot.add(armL);
 
-    // Right arm pivot + Containment Wand
     const armRPivot = new THREE.Group();
     armRPivot.position.set(0.33, 1.29, 0);
     const armR = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.5, 0.16), suitMat);
@@ -446,7 +442,6 @@
     wandTip.position.set(0.01, -0.29, -0.62);
     armRPivot.add(armR, wand, wandTip);
 
-    // Helmet & visor
     const head = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.34, 0.34), darkMat);
     head.position.set(0, 1.56, 0);
     const visor = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.12, 0.05), visorMat);
@@ -454,7 +449,6 @@
     const helmRidge = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.36), brassMat);
     helmRidge.position.set(0, 1.74, 0);
 
-    // Proton / Threshold Pack on back (+Z)
     const packBody = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.56, 0.22), packMat);
     packBody.position.set(0, 1.12, 0.24);
     const cyclotron = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.026, 8, 18), coreMat);
@@ -562,6 +556,17 @@
     playChalkScrape();
   }
 
+  // Initialize Room 4 (Overseer Floor — x > 250)
+  const room4 = window.initRoom4 ? window.initRoom4({
+    scene,
+    makeWoodTexture,
+    playCreak,
+    playSlamTrap,
+    get audioCtx() { return audioCtx; },
+    isMuted: () => isMuted,
+    onDropBackToRoom1: (cam) => { if (room1 && room1.dropIntoInnerPen) room1.dropIntoInnerPen(cam); }
+  }) : null;
+
   // Initialize Room 2 before Room 1 so Room 1 can trigger creature footprints
   const room2 = window.initRoom2 ? window.initRoom2({
     scene,
@@ -572,13 +577,14 @@
     isMuted: () => isMuted
   }) : null;
 
-  // Initialize Room 3 (12 doors, 1 real entrance -> crouch tunnel -> Room 4)
+  // Initialize Room 3 (12 doors, 1 real entrance -> crouch tunnel -> drops into Room 1's inner ring)
   const room3 = window.initRoom3 ? window.initRoom3({
     scene,
     makeWoodTexture,
     playCreak,
     get audioCtx() { return audioCtx; },
-    isMuted: () => isMuted
+    isMuted: () => isMuted,
+    onDropIntoRoom1: (cam) => { if (room1 && room1.dropIntoInnerPen) room1.dropIntoInnerPen(cam); }
   }) : null;
 
   // Initialize seamless Room 1 right inside the same 3D scene
@@ -590,7 +596,8 @@
     playRadioChatter,
     get audioCtx() { return audioCtx; },
     isMuted: () => isMuted,
-    onCreatureDash: () => { if (room2 && room2.revealFootprints) room2.revealFootprints(); }
+    onCreatureDash: () => { if (room2 && room2.revealFootprints) room2.revealFootprints(); },
+    onEscapeToRoom4: (cam) => { if (room4 && room4.enter) room4.enter(cam); }
   });
 
   function isWallAtMaze(x, z) {
@@ -603,6 +610,7 @@
   }
 
   function canMoveTo(x, z) {
+    if (room4 && x > 250) return room4.checkRoomCollision(x, z, PLAYER_RADIUS, isCrouching);
     if (room3 && x > 180) return room3.checkRoomCollision(x, z, PLAYER_RADIUS, isCrouching);
     if (room2 && x > 120) return room2.checkRoomCollision(x, z, PLAYER_RADIUS, isCrouching);
     if (x > 65) return room1.checkRoomCollision(x, z, PLAYER_RADIUS, isCrouching);
@@ -621,6 +629,7 @@
     let list = room1.interactables;
     if (room2) list = list.concat(room2.interactables);
     if (room3) list = list.concat(room3.interactables);
+    if (room4 && room4.interactables) list = list.concat(room4.interactables);
     return list;
   }
 
@@ -633,7 +642,8 @@
   }
 
   function triggerRoomInteract(hit) {
-    if (hit.source === 'room3' && room3) room3.triggerInteract(hit.type);
+    if (hit.source === 'room4' && room4) room4.triggerInteract(hit.type);
+    else if (hit.source === 'room3' && room3) room3.triggerInteract(hit.type);
     else if (hit.source === 'room2' && room2) room2.triggerInteract(hit.type);
     else room1.triggerInteract(hit.type);
   }
@@ -778,12 +788,15 @@
     room1.update(dt, tSec, buzzGain);
     if (room2 && room2.update) room2.update(dt, tSec);
     if (room3 && room3.update) room3.update(dt, tSec);
+    if (room4 && room4.update) room4.update(dt, tSec);
 
     if (isPlaying) {
       room1.handleTransition(camera, isCrouching);
       if (room2 && room2.handleTransition) room2.handleTransition(camera, isCrouching);
       if (room3 && room3.handleTransition) room3.handleTransition(camera, isCrouching);
+      if (room4 && room4.handleTransition) room4.handleTransition(camera, isCrouching);
 
+      const climbingOrFalling = !!(room1.isClimbing && room1.isClimbing());
       const forward = (keys.up || touchMove.up ? 1 : 0) - (keys.down || touchMove.down ? 1 : 0);
       const strafe = (keys.right || touchMove.right ? 1 : 0) - (keys.left || touchMove.left ? 1 : 0);
       const sprinting = !isCrouching && (keys.sprint || touchSprint);
@@ -793,7 +806,7 @@
       const forceCrouch = inRoom1Tunnel || inRoom3Tunnel;
       currentHeight += ((forceCrouch ? CROUCH_HEIGHT : (isCrouching ? CROUCH_HEIGHT : STAND_HEIGHT)) - currentHeight) * Math.min(1, dt * 10);
 
-      if (forward !== 0 || strafe !== 0) {
+      if (!climbingOrFalling && (forward !== 0 || strafe !== 0)) {
         const len = Math.hypot(forward, strafe), nf = forward / len, ns = strafe / len;
         const sinY = Math.sin(yaw), cosY = Math.cos(yaw);
         const vx = (-sinY * nf + cosY * ns) * speed * dt, vz = (-cosY * nf - sinY * ns) * speed * dt;
@@ -804,7 +817,7 @@
         if (stepSin < -0.7 && lastStepSin >= -0.7) playFootstep(sprinting);
         lastStepSin = stepSin;
         camera.position.y = currentHeight + Math.abs(stepSin) * (isCrouching ? 0.025 : 0.055);
-      } else {
+      } else if (!climbingOrFalling) {
         camera.position.y += (currentHeight - camera.position.y) * Math.min(1, dt * 8);
       }
       camera.rotation.y = yaw; camera.rotation.x = pitch;
@@ -812,7 +825,8 @@
       const hit = getTargetInteractable();
       crosshair.classList.toggle('interactive', !!hit);
       let msg = '';
-      if (hit && hit.source === 'room3' && room3) msg = room3.getPrompt(hit.type);
+      if (hit && hit.source === 'room4' && room4) msg = room4.getPrompt(hit.type);
+      else if (hit && hit.source === 'room3' && room3) msg = room3.getPrompt(hit.type);
       else if (hit && hit.source === 'room2' && room2) msg = room2.getPrompt(hit.type);
       else msg = room1.getPrompt(hit ? hit.type : null);
       if (msg) { promptEl.textContent = msg; promptEl.classList.add('visible'); }
@@ -854,6 +868,7 @@
     room1.renderPortal(renderer);
     if (room2 && room2.renderPortal) room2.renderPortal(renderer, camera);
     if (room3 && room3.renderPortal) room3.renderPortal(renderer);
+    if (room4 && room4.renderPortal) room4.renderPortal(renderer);
     playerAvatar.group.visible = false;
 
     renderer.render(scene, camera);
