@@ -169,16 +169,7 @@ window.initRoom3 = function (ctx) {
     if (isReal) realDoorZ = dz;
 
     if (isReal) {
-      // Bottom half: solid black crawl tunnel opening
-      const bottomBlack = new THREE.Mesh(
-        new THREE.PlaneGeometry(1.26, 1.11),
-        new THREE.MeshBasicMaterial({ color: 0x060504 })
-      );
-      bottomBlack.rotation.y = -Math.PI / 2;
-      bottomBlack.position.set(wallX - 0.02, 1.11 / 2, dz);
-      scene.add(bottomBlack);
-
-      // Top half: matching wall panel
+      // Top half: matching wall panel (bottom half is covered by live tunnelRecess portal)
       const topHeader = new THREE.Mesh(
         new THREE.PlaneGeometry(1.26, 1.11),
         hallWallMat
@@ -223,7 +214,7 @@ window.initRoom3 = function (ctx) {
   }
 
   // ---------------------------------------------------------------------------
-  // Crouch Tunnel from the Single Real Door -> Room 4
+  // Crouch Tunnel from the Single Real Door -> Room 4 + Live Bottom-Half Portal
   // ---------------------------------------------------------------------------
   const tunnelLen = TUNNEL_END_X - TUNNEL_START_X;
   const tunnelCenterX = TUNNEL_START_X + tunnelLen / 2;
@@ -252,6 +243,21 @@ window.initRoom3 = function (ctx) {
   const tunnelLight = new THREE.PointLight(0xd9cfa2, 1.35, 18, 1.25);
   tunnelLight.position.set(TUNNEL_START_X + 3.0, TUNNEL_H - 0.18, realDoorZ);
   scene.add(tunnelLight);
+
+  // Live portal covering ONLY the bottom half (0 to 1.11) looking straight down the tunnel
+  const tunnelPortalRT = new THREE.WebGLRenderTarget(512, 512);
+  const tunnelPortalCam = new THREE.PerspectiveCamera(72, 1.26 / 1.11, 0.1, 30);
+  tunnelPortalCam.position.set(TUNNEL_START_X + 0.08, 1.11 * 0.55, realDoorZ);
+  tunnelPortalCam.lookAt(TUNNEL_END_X, 1.11 * 0.55, realDoorZ);
+
+  const tunnelRecess = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.26, 1.11),
+    new THREE.MeshBasicMaterial({ map: tunnelPortalRT.texture, color: 0xffffff })
+  );
+  tunnelRecess.rotation.y = -Math.PI / 2;
+  tunnelRecess.position.set(HALL_RIGHT_X - 0.02, 1.11 / 2, realDoorZ);
+  tunnelRecess.visible = false;
+  scene.add(tunnelRecess);
 
   return {
     interactables,
@@ -284,6 +290,18 @@ window.initRoom3 = function (ctx) {
         renderer.clear();
         renderer.render(scene, exitPortalCam);
         exitRecess.visible = true;
+      }
+
+      // Render bottom-half live tunnel view when the real door is open
+      const realDoor = vaultDoors[REAL_DOOR_INDEX];
+      if (!realDoor.open && Math.abs(realDoor.angle) < 0.03) {
+        tunnelRecess.visible = false;
+      } else {
+        tunnelRecess.visible = false;
+        renderer.setRenderTarget(tunnelPortalRT);
+        renderer.clear();
+        renderer.render(scene, tunnelPortalCam);
+        tunnelRecess.visible = true;
       }
 
       renderer.setRenderTarget(prevTarget);
