@@ -144,7 +144,6 @@
 <script src="room2.js"></script>
 <script src="room3.js"></script>
 <script src="room4.js"></script>
-<script src="room5.js"></script>
 <script>
 (() => {
   const isTouchDevice = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
@@ -557,16 +556,7 @@
     playChalkScrape();
   }
 
-  // Initialize Room 5 (Return Corridor + Lobby Door 5 — x > 310)
-  const room5 = window.initRoom5 ? window.initRoom5({
-    scene,
-    makeWoodTexture,
-    playCreak,
-    get audioCtx() { return audioCtx; },
-    isMuted: () => isMuted
-  }) : null;
-
-  // Initialize Room 4 (Overseer Floor — x > 250)
+  // Initialize Room 4 (Overseer Floor — x > 250 + Lobby Door 4)
   const room4 = window.initRoom4 ? window.initRoom4({
     scene,
     makeWoodTexture,
@@ -575,9 +565,7 @@
     get audioCtx() { return audioCtx; },
     isMuted: () => isMuted,
     getRoom1Stats: () => (room1 && room1.getExperimentStats ? room1.getExperimentStats() : null),
-    onSetLook: (newYaw, newPitch) => { yaw = newYaw; pitch = newPitch; },
-    onEnterRoom5: (cam) => { if (room5 && room5.enter) room5.enter(cam); },
-    onDoor5Scale: (scale, enlarged) => { if (room5 && room5.setEnlargedState) room5.setEnlargedState(scale, enlarged); }
+    onSetLook: (newYaw, newPitch) => { yaw = newYaw; pitch = newPitch; }
   }) : null;
 
   // Initialize Room 2 before Room 1 so Room 1 can trigger creature footprints
@@ -618,14 +606,13 @@
     if (room1.isHatchOpenAndCrouchedAtDoor(x, z, isCrouching)) return false;
     if (room2 && room2.isDoorOpenAt && room2.isDoorOpenAt(x, z)) return false;
     if (room3 && room3.isDoorOpenAt && room3.isDoorOpenAt(x, z)) return false;
-    if (room5 && room5.isDoorOpenAt && room5.isDoorOpenAt(x, z)) return false;
+    if (room4 && room4.isDoorOpenAt && room4.isDoorOpenAt(x, z)) return false;
     const gx = Math.round(x / TILE_SIZE), gz = Math.round(z / TILE_SIZE);
     if (gz < 0 || gz >= MAP.length || gx < 0 || gx >= MAP[0].length) return true;
     return MAP[gz][gx] === 1;
   }
 
   function canMoveTo(x, z) {
-    if (room5 && x > 310) return room5.checkRoomCollision(x, z, PLAYER_RADIUS, isCrouching);
     if (room4 && x > 250) return room4.checkRoomCollision(x, z, PLAYER_RADIUS, isCrouching);
     if (room3 && x > 180) return room3.checkRoomCollision(x, z, PLAYER_RADIUS, isCrouching);
     if (room2 && x > 120) return room2.checkRoomCollision(x, z, PLAYER_RADIUS, isCrouching);
@@ -646,7 +633,6 @@
     if (room2) list = list.concat(room2.interactables);
     if (room3) list = list.concat(room3.interactables);
     if (room4 && room4.interactables) list = list.concat(room4.interactables);
-    if (room5 && room5.interactables) list = list.concat(room5.interactables);
     return list;
   }
 
@@ -659,8 +645,7 @@
   }
 
   function triggerRoomInteract(hit) {
-    if (hit.source === 'room5' && room5) room5.triggerInteract(hit.type);
-    else if (hit.source === 'room4' && room4) room4.triggerInteract(hit.type);
+    if (hit.source === 'room4' && room4) room4.triggerInteract(hit.type);
     else if (hit.source === 'room3' && room3) room3.triggerInteract(hit.type);
     else if (hit.source === 'room2' && room2) room2.triggerInteract(hit.type);
     else room1.triggerInteract(hit.type);
@@ -807,14 +792,12 @@
     if (room2 && room2.update) room2.update(dt, tSec);
     if (room3 && room3.update) room3.update(dt, tSec);
     if (room4 && room4.update) room4.update(dt, tSec);
-    if (room5 && room5.update) room5.update(dt, tSec);
 
     if (isPlaying) {
       room1.handleTransition(camera, isCrouching);
       if (room2 && room2.handleTransition) room2.handleTransition(camera, isCrouching);
       if (room3 && room3.handleTransition) room3.handleTransition(camera, isCrouching);
       if (room4 && room4.handleTransition) room4.handleTransition(camera, isCrouching);
-      if (room5 && room5.handleTransition) room5.handleTransition(camera, isCrouching);
 
       const climbingOrFalling = !!(room1.isClimbing && room1.isClimbing()) || !!(room3 && room3.isSliding && room3.isSliding());
       const forward = (keys.up || touchMove.up ? 1 : 0) - (keys.down || touchMove.down ? 1 : 0);
@@ -845,8 +828,7 @@
       const hit = getTargetInteractable();
       crosshair.classList.toggle('interactive', !!hit);
       let msg = '';
-      if (hit && hit.source === 'room5' && room5) msg = room5.getPrompt(hit.type);
-      else if (hit && hit.source === 'room4' && room4) msg = room4.getPrompt(hit.type);
+      if (hit && hit.source === 'room4' && room4) msg = room4.getPrompt(hit.type);
       else if (hit && hit.source === 'room3' && room3) msg = room3.getPrompt(hit.type);
       else if (hit && hit.source === 'room2' && room2) msg = room2.getPrompt(hit.type);
       else msg = room1.getPrompt(hit ? hit.type : null);
@@ -890,7 +872,6 @@
     if (room2 && room2.renderPortal) room2.renderPortal(renderer, camera);
     if (room3 && room3.renderPortal) room3.renderPortal(renderer);
     if (room4 && room4.renderPortal) room4.renderPortal(renderer);
-    if (room5 && room5.renderPortal) room5.renderPortal(renderer);
     playerAvatar.group.visible = false;
 
     renderer.render(scene, camera);
