@@ -1,4 +1,5 @@
 // room1.js — Seamless Room 01 module ("The Enclosure")
+// Now with full procedural SFX and endless re-springable trap loop!
 window.initRoom1 = function (ctx) {
   const { scene, makeWoodTexture, playCreak, playSlamTrap, playRadioChatter, audioCtx, isMuted } = ctx;
 
@@ -23,9 +24,6 @@ window.initRoom1 = function (ctx) {
   let hatchAngle = 0;
   let hatchTargetAngle = 0;
 
-  // Negative Y-rotation swings the door INWARD (+Z) across the narrow ring corridor
-  // toward the inner fence, leaving the tunnel entrance behind it completely clear.
-  // Pushing it swings it to 0, sealing the outer entrance gap behind you.
   const DOOR_OPEN_ANGLE = -Math.PI * 0.48;
   const DOOR_SEALED_ANGLE = 0;
   let trapDoorClosed = false;
@@ -34,17 +32,108 @@ window.initRoom1 = function (ctx) {
 
   let playerInsideRing = false;
   let trappedElapsed = 0;
-  let cyclePhase = 'alive'; // alive | dying_side | dying_back | swarm | disperse | hazmat | done
+  let cyclePhase = 'alive'; // alive | dying_side | dying_back | swarm | disperse | hazmat
   let radioBeepTimer = 0;
+  let bleatTimer = 4.5;
   let messageText = '';
   let messageTimer = 0;
 
+  // Track one-shot sound triggers per cycle
+  let playedCollapseSound = false;
+  let playedScatterSound = false;
+  let activeSheep = null;
+
+  // ---------------------------------------------------------------------------
+  // Procedural Sound Effects (uses existing audioCtx + mute button)
+  // ---------------------------------------------------------------------------
+  function playSheepBleat(dying = false) {
+    if (!audioCtx || isMuted()) return;
+    const now = audioCtx.currentTime;
+    const osc = audioCtx.createOscillator();
+    const lfo = audioCtx.createOscillator();
+    const lfoGain = audioCtx.createGain();
+    const filter = audioCtx.createBiquadFilter();
+    const g = audioCtx.createGain();
+
+    osc.type = 'sawtooth';
+    const baseFreq = dying ? 210 : (290 + Math.random() * 45);
+    osc.frequency.setValueAtTime(baseFreq, now);
+    osc.frequency.exponentialRampToValueAtTime(dying ? 95 : baseFreq * 0.88, now + (dying ? 1.4 : 0.48));
+
+    // Vibrato wobble for the sheep bleat
+    lfo.frequency.value = dying ? 6.5 : 14;
+    lfoGain.gain.value = dying ? 14 : 22;
+    lfo.connect(lfoGain);
+    lfoGain.connect(osc.frequency);
+
+    filter.type = 'bandpass';
+    filter.frequency.value = dying ? 420 : 780;
+    filter.Q.value = 2.2;
+
+    const dur = dying ? 1.45 : 0.52;
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(dying ? 0.09 : 0.045, now + 0.06);
+    g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+    osc.connect(filter); filter.connect(g); g.connect(audioCtx.destination);
+    osc.start(now); lfo.start(now);
+    osc.stop(now + dur + 0.05); lfo.stop(now + dur + 0.05);
+  }
+
+  function playHeavyThud() {
+    if (!audioCtx || isMuted()) return;
+    const now = audioCtx.currentTime;
+    const osc = audioCtx.createOscillator();
+    const g = audioCtx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(85, now);
+    osc.frequency.exponentialRampToValueAtTime(28, now + 0.45);
+    g.gain.setValueAtTime(0.26, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.5);
+    osc.connect(g); g.connect(audioCtx.destination);
+    osc.start(now); osc.stop(now + 0.52);
+  }
+
+  function playFliesScatter() {
+    if (!audioCtx || isMuted()) return;
+    const now = audioCtx.currentTime;
+    const len = Math.floor(audioCtx.sampleRate * 0.65);
+    const buf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (len * 0.35));
+    const src = audioCtx.createBufferSource(); src.buffer = buf;
+    const filter = audioCtx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(350, now);
+    filter.frequency.exponentialRampToValueAtTime(2400, now + 0.6);
+    const g = audioCtx.createGain();
+    g.gain.setValueAtTime(0.16, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.65);
+    src.connect(filter); filter.connect(g); g.connect(audioCtx.destination);
+    src.start(now);
+  }
+
+  function playOverlordDrone() {
+    if (!audioCtx || isMuted()) return;
+    const now = audioCtx.currentTime;
+    const osc = audioCtx.createOscillator();
+    const g = audioCtx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(52, now);
+    osc.frequency.linearRampToValueAtTime(48, now + 3.0);
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.12, now + 0.8);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 3.2);
+    osc.connect(g); g.connect(audioCtx.destination);
+    osc.start(now); osc.stop(now + 3.3);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Hatch in the First Room Wall (kept black as requested)
+  // ---------------------------------------------------------------------------
   const woodMat = new THREE.MeshStandardMaterial({ map: makeWoodTexture('#594025'), roughness: 0.9 });
   const darkWoodMat = new THREE.MeshStandardMaterial({ map: makeWoodTexture('#332415'), roughness: 0.95 });
 
-  // ---------------------------------------------------------------------------
-  // Hatch in the First Room Wall
-  // ---------------------------------------------------------------------------
   const hatchRecess = new THREE.Mesh(
     new THREE.PlaneGeometry(1.18, 1.24),
     new THREE.MeshBasicMaterial({ color: 0x090704 })
@@ -132,6 +221,7 @@ window.initRoom1 = function (ctx) {
   const sheep1 = buildSheep();
   sheep1.group.position.set(RITUAL_CX, 0, RITUAL_CZ);
   scene.add(sheep1.group);
+  activeSheep = sheep1;
 
   // Skeleton reveal (transparent enabled so it can fade out cleanly)
   const skeletonGroup = new THREE.Group();
@@ -220,7 +310,6 @@ window.initRoom1 = function (ctx) {
   overlordGroup.add(rope);
   scene.add(overlordGroup);
 
-  // Replacement sheep sits directly on scene so it stays visible after the top hatch shuts
   const sheep2 = buildSheep();
   sheep2.group.position.set(RITUAL_CX, 3.6, RITUAL_CZ);
   sheep2.group.visible = false;
@@ -244,10 +333,7 @@ window.initRoom1 = function (ctx) {
     scene.add(pole);
   }
 
-  // The ONE Trap Door:
-  // Hinged on the left edge of the outer fence entrance gap (RITUAL_CX - 0.72, OUTER_FENCE_R).
-  // At DOOR_OPEN_ANGLE (-Math.PI * 0.48) it hangs INWARD (+Z) across the narrow ring corridor
-  // resting near the inner fence. Pushing it swings it to 0, sealing the outer entrance gap.
+  // The ONE Trap Door
   const trapDoorPivot = new THREE.Group();
   trapDoorPivot.position.set(RITUAL_CX - 0.72, 1.35, RITUAL_CZ - OUTER_FENCE_R);
   const trapDoorWidth = OUTER_FENCE_R - INNER_FENCE_R;
@@ -308,6 +394,9 @@ window.initRoom1 = function (ctx) {
         trapDoorTargetAngle = DOOR_SEALED_ANGLE;
         hatchOpen = false;
         hatchTargetAngle = 0;
+        trappedElapsed = 0;
+        playedCollapseSound = false;
+        playedScatterSound = false;
         sheepLight.intensity = 0.85;
         sheepLight.color.setHex(0xc96f55);
         messageText = 'YOU JUST LOCKED YOURSELF IN.';
@@ -318,7 +407,7 @@ window.initRoom1 = function (ctx) {
     getPrompt(target) {
       if (messageTimer > 0) return messageText;
       if (target === 'hatch') return hatchOpen ? 'CLICK/TAP TO CLOSE (C TO CROUCH)' : 'CLICK/TAP TO OPEN HATCH';
-      if (target === 'trapDoor' && !trapDoorClosed) return 'CLICK/TAP TO PUSH DOOR PAST';
+      if (target === 'trapDoor' && !trapDoorClosed && cyclePhase === 'alive') return 'CLICK/TAP TO PUSH DOOR PAST';
       return '';
     },
     update(dt, tSec, buzzGain) {
@@ -329,33 +418,47 @@ window.initRoom1 = function (ctx) {
       trapDoorPivot.rotation.y = trapDoorAngle;
 
       if (cyclePhase === 'alive') {
-        sheep1.group.rotation.y = Math.sin(tSec * 0.45) * 0.14;
-        sheep1.body.scale.y = 1 + Math.sin(tSec * 2.1) * 0.025;
-      } else if (cyclePhase === 'done') {
-        sheep2.group.rotation.y = Math.sin(tSec * 0.45) * 0.14;
-        sheep2.body.scale.y = 1 + Math.sin(tSec * 2.1) * 0.025;
+        activeSheep.group.rotation.y = Math.sin(tSec * 0.45) * 0.14;
+        activeSheep.body.scale.y = 1 + Math.sin(tSec * 2.1) * 0.025;
+        if (trapDoorClosed) {
+          bleatTimer -= dt;
+          if (bleatTimer <= 0) {
+            bleatTimer = 7 + Math.random() * 8;
+            playSheepBleat(false);
+          }
+        }
       }
 
-      if (!trapDoorClosed && cyclePhase !== 'hazmat' && cyclePhase !== 'done') return;
+      if (!trapDoorClosed && cyclePhase !== 'hazmat') return;
       trappedElapsed += dt * DECAY_TIME_SCALE;
 
       if (trappedElapsed >= 180 && trappedElapsed < 205) {
-        cyclePhase = 'dying_side';
+        if (cyclePhase !== 'dying_side') {
+          cyclePhase = 'dying_side';
+          playSheepBleat(true);
+        }
         const p = (trappedElapsed - 180) / 25;
-        sheep1.group.rotation.z = p * (Math.PI / 2);
-        sheep1.group.position.y = -p * 0.25;
+        activeSheep.group.rotation.z = p * (Math.PI / 2);
+        activeSheep.group.position.y = -p * 0.25;
       } else if (trappedElapsed >= 205 && trappedElapsed < 230) {
-        cyclePhase = 'dying_back';
+        if (cyclePhase !== 'dying_back') {
+          cyclePhase = 'dying_back';
+          if (!playedCollapseSound) {
+            playedCollapseSound = true;
+            playHeavyThud();
+          }
+        }
         const p = (trappedElapsed - 205) / 25;
-        sheep1.group.rotation.z = (Math.PI / 2) + p * (Math.PI / 2);
-        sheep1.group.position.y = -0.25 + p * 1.15;
+        activeSheep.group.rotation.z = (Math.PI / 2) + p * (Math.PI / 2);
+        activeSheep.group.position.y = -0.25 + p * 1.15;
       } else if (trappedElapsed >= 230 && trappedElapsed < 330) {
         cyclePhase = 'swarm';
         const p = (trappedElapsed - 230) / 100;
-        const activeCount = Math.min(FLY_COUNT, Math.max(1, Math.floor(Math.pow(p, 2.2) * FLY_COUNT)));
-        sheep1.woolMat.color.lerpColors(new THREE.Color(0xe6e0cf), new THREE.Color(0x090807), Math.min(1, p * 1.25));
+        const activeCount = Math.min(FLY_COUNT, Math.max(1, Math.floor(Math.pow(p, 2.0) * FLY_COUNT)));
+        activeSheep.woolMat.color.lerpColors(new THREE.Color(0xe6e0cf), new THREE.Color(0x090807), Math.min(1, p * 1.25));
         if (buzzGain && audioCtx && !isMuted()) {
-          buzzGain.gain.setTargetAtTime(Math.min(0.11, p * 0.12), audioCtx.currentTime, 0.2);
+          // Escalates sharply from a faint buzz to an intense swarm
+          buzzGain.gain.setTargetAtTime(Math.min(0.18, 0.015 + Math.pow(p, 1.8) * 0.165), audioCtx.currentTime, 0.15);
         }
         for (let i = 0; i < FLY_COUNT; i++) {
           const f = flies[i];
@@ -372,17 +475,21 @@ window.initRoom1 = function (ctx) {
       } else if (trappedElapsed >= 330 && trappedElapsed < 355) {
         if (cyclePhase !== 'disperse') {
           cyclePhase = 'disperse';
-          sheep1.group.visible = false;
+          activeSheep.group.visible = false;
           skeletonGroup.visible = true;
           boneMat.opacity = 1;
+          if (!playedScatterSound) {
+            playedScatterSound = true;
+            playFliesScatter();
+          }
         }
         const p = (trappedElapsed - 330) / 25;
         if (buzzGain && audioCtx) {
-          buzzGain.gain.setTargetAtTime(Math.max(0, (1 - p) * 0.08), audioCtx.currentTime, 0.2);
+          buzzGain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.08);
         }
         for (let i = 0; i < FLY_COUNT; i++) {
           flies[i].mesh.position.y += dt * (2.5 + (i % 5) * 0.6);
-          if (p > 0.85) flies[i].mesh.visible = false;
+          if (p > 0.7) flies[i].mesh.visible = false;
         }
       } else if (trappedElapsed >= 355 && trappedElapsed < 395) {
         if (cyclePhase !== 'hazmat') {
@@ -392,15 +499,21 @@ window.initRoom1 = function (ctx) {
           hatchOpen = true;
           hatchTargetAngle = Math.PI * 0.68;
           overlordGroup.visible = true;
-          sheep2.group.visible = true;
+          const nextSheep = (activeSheep === sheep1) ? sheep2 : sheep1;
+          nextSheep.group.rotation.set(0, 0, 0);
+          nextSheep.woolMat.color.setHex(0xe6e0cf);
+          nextSheep.group.position.set(RITUAL_CX, 3.6, RITUAL_CZ);
+          nextSheep.group.visible = true;
           sheepLight.color.setHex(0xffffff);
           sheepLight.intensity = 4.2;
           messageText = 'OVERLORDS RELEASED YOU — EXIT OPEN.';
           messageTimer = 6.5;
           playCreak(false);
+          playOverlordDrone();
         }
         const p = (trappedElapsed - 355) / 40;
-        sheep2.group.position.y = 3.6 * (1 - p);
+        const nextSheep = (activeSheep === sheep1) ? sheep2 : sheep1;
+        nextSheep.group.position.y = 3.6 * (1 - p);
         rope.position.y = 3.0 + (1 - p) * 1.1;
         boneMat.opacity = Math.max(0, 1 - p * 1.35);
         if (boneMat.opacity <= 0) skeletonGroup.visible = false;
@@ -410,14 +523,25 @@ window.initRoom1 = function (ctx) {
           radioBeepTimer = 2.8 + Math.random() * 2.5;
           playRadioChatter();
         }
-      } else if (trappedElapsed >= 395 && cyclePhase !== 'done') {
-        cyclePhase = 'done';
+      } else if (trappedElapsed >= 395 && cyclePhase === 'hazmat') {
+        // FULL RESET — overlords shut top hatch, lights return to dim, trap is ready to re-spring!
+        const nextSheep = (activeSheep === sheep1) ? sheep2 : sheep1;
+        activeSheep.group.visible = false;
+        activeSheep = nextSheep;
+        activeSheep.group.position.set(RITUAL_CX, 0, RITUAL_CZ);
+        activeSheep.group.rotation.set(0, 0, 0);
+        activeSheep.group.visible = true;
+
         skeletonGroup.visible = false;
-        boneMat.opacity = 0;
+        boneMat.opacity = 1;
         overlordGroup.visible = false;
-        sheep2.group.position.y = 0;
         sheepLight.intensity = 2.3;
         sheepLight.color.setHex(0xffe9b5);
+        for (let i = 0; i < FLY_COUNT; i++) flies[i].mesh.visible = false;
+
+        trappedElapsed = 0;
+        cyclePhase = 'alive';
+        bleatTimer = 5.0;
         playCreak(true);
       }
     }
