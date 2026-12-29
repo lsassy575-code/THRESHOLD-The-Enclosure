@@ -133,9 +133,14 @@ window.initRoom1 = function (ctx) {
   sheep1.group.position.set(RITUAL_CX, 0, RITUAL_CZ);
   scene.add(sheep1.group);
 
-  // Skeleton reveal
+  // Skeleton reveal (transparent enabled so it can fade out cleanly)
   const skeletonGroup = new THREE.Group();
-  const boneMat = new THREE.MeshStandardMaterial({ color: 0xf4f2e8, roughness: 0.55 });
+  const boneMat = new THREE.MeshStandardMaterial({
+    color: 0xf4f2e8,
+    roughness: 0.55,
+    transparent: true,
+    opacity: 1
+  });
   const spine = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 1.15, 8), boneMat);
   spine.rotation.x = Math.PI / 2; spine.position.set(0, 0.26, 0);
   skeletonGroup.add(spine);
@@ -175,7 +180,7 @@ window.initRoom1 = function (ctx) {
     });
   }
 
-  // Overlords & Replacement Sheep Rig
+  // Overlords & Heavenly Light Rig (toggled off cleanly when the top hatch shuts)
   const overlordGroup = new THREE.Group();
   overlordGroup.visible = false;
 
@@ -213,11 +218,13 @@ window.initRoom1 = function (ctx) {
   );
   rope.position.set(RITUAL_CX, 3.0, RITUAL_CZ);
   overlordGroup.add(rope);
+  scene.add(overlordGroup);
 
+  // Replacement sheep sits directly in the scene so it stays visible after the top hatch shuts
   const sheep2 = buildSheep();
   sheep2.group.position.set(RITUAL_CX, 3.6, RITUAL_CZ);
-  overlordGroup.add(sheep2.group);
-  scene.add(overlordGroup);
+  sheep2.group.visible = false;
+  scene.add(sheep2.group);
 
   // Inner & outer wooden poles
   const poleGeo = new THREE.CylinderGeometry(0.11, 0.14, 2.9, 8);
@@ -237,10 +244,7 @@ window.initRoom1 = function (ctx) {
     scene.add(pole);
   }
 
-  // The ONE Trap Door:
-  // Hinged on the left edge of the outer fence entrance gap (RITUAL_CX - 0.72, OUTER_FENCE_R).
-  // At DOOR_OPEN_ANGLE (-Math.PI * 0.48) it hangs INWARD (+Z) across the narrow ring corridor
-  // resting near the inner fence. Pushing it swings it to 0, sealing the outer entrance gap.
+  // The ONE Trap Door
   const trapDoorPivot = new THREE.Group();
   trapDoorPivot.position.set(RITUAL_CX - 0.72, 1.35, RITUAL_CZ - OUTER_FENCE_R);
   const trapDoorWidth = OUTER_FENCE_R - INNER_FENCE_R;
@@ -324,6 +328,9 @@ window.initRoom1 = function (ctx) {
       if (cyclePhase === 'alive') {
         sheep1.group.rotation.y = Math.sin(tSec * 0.45) * 0.14;
         sheep1.body.scale.y = 1 + Math.sin(tSec * 2.1) * 0.025;
+      } else if (cyclePhase === 'done') {
+        sheep2.group.rotation.y = Math.sin(tSec * 0.45) * 0.14;
+        sheep2.body.scale.y = 1 + Math.sin(tSec * 2.1) * 0.025;
       }
 
       if (!trapDoorClosed && cyclePhase !== 'hazmat' && cyclePhase !== 'done') return;
@@ -364,6 +371,7 @@ window.initRoom1 = function (ctx) {
           cyclePhase = 'disperse';
           sheep1.group.visible = false;
           skeletonGroup.visible = true;
+          boneMat.opacity = 1;
         }
         const p = (trappedElapsed - 330) / 25;
         if (buzzGain && audioCtx) {
@@ -381,6 +389,7 @@ window.initRoom1 = function (ctx) {
           hatchOpen = true;
           hatchTargetAngle = Math.PI * 0.68;
           overlordGroup.visible = true;
+          sheep2.group.visible = true;
           sheepLight.color.setHex(0xffffff);
           sheepLight.intensity = 4.2;
           messageText = 'OVERLORDS RELEASED YOU — EXIT OPEN.';
@@ -388,8 +397,12 @@ window.initRoom1 = function (ctx) {
           playCreak(false);
         }
         const p = (trappedElapsed - 355) / 40;
+        // Lower replacement sheep and fade out the old skeleton at the same time
         sheep2.group.position.y = 3.6 * (1 - p);
         rope.position.y = 3.0 + (1 - p) * 1.1;
+        boneMat.opacity = Math.max(0, 1 - p * 1.35);
+        if (boneMat.opacity <= 0) skeletonGroup.visible = false;
+
         radioBeepTimer -= dt;
         if (radioBeepTimer <= 0) {
           radioBeepTimer = 2.8 + Math.random() * 2.5;
@@ -397,10 +410,14 @@ window.initRoom1 = function (ctx) {
         }
       } else if (trappedElapsed >= 395 && cyclePhase !== 'done') {
         cyclePhase = 'done';
+        // Hide old skeleton completely, shut the top hatch & kill heavenly lights/overlords
+        skeletonGroup.visible = false;
+        boneMat.opacity = 0;
+        overlordGroup.visible = false;
         sheep2.group.position.y = 0;
-        rope.visible = false;
         sheepLight.intensity = 2.3;
         sheepLight.color.setHex(0xffe9b5);
+        playCreak(true);
       }
     }
   };
