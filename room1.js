@@ -43,11 +43,41 @@ window.initRoom1 = function (ctx) {
   const darkWoodMat = new THREE.MeshStandardMaterial({ map: makeWoodTexture('#332415'), roughness: 0.95 });
 
   // ---------------------------------------------------------------------------
-  // Hatch in the First Room Wall
+  // Hatch in the First Room Wall (with perspective wooden crawlspace peek)
   // ---------------------------------------------------------------------------
+  function makeTunnelPeekTexture() {
+    const c = document.createElement('canvas');
+    c.width = 256; c.height = 256;
+    const ctx2d = c.getContext('2d');
+
+    // Deep warm interior glow at the far end (hinting at Room 01)
+    const g = ctx2d.createRadialGradient(128, 134, 8, 128, 134, 150);
+    g.addColorStop(0, '#ffd894');
+    g.addColorStop(0.28, '#7a5828');
+    g.addColorStop(0.65, '#2b1e10');
+    g.addColorStop(1, '#140e07');
+    ctx2d.fillStyle = g;
+    ctx2d.fillRect(0, 0, 256, 256);
+
+    // Subtle perspective wood beams converging to the center
+    ctx2d.strokeStyle = 'rgba(15, 10, 5, 0.55)';
+    ctx2d.lineWidth = 3;
+    [[0, 0], [256, 0], [0, 256], [256, 256]].forEach(([x, y]) => {
+      ctx2d.beginPath(); ctx2d.moveTo(x, y); ctx2d.lineTo(128, 134); ctx2d.stroke();
+    });
+
+    // Outer receding frame rings for depth
+    [0.25, 0.5, 0.75].forEach(s => {
+      const m = 128 * (1 - s);
+      ctx2d.strokeRect(m, m, 256 * s, 256 * s);
+    });
+
+    return new THREE.CanvasTexture(c);
+  }
+
   const hatchRecess = new THREE.Mesh(
     new THREE.PlaneGeometry(1.18, 1.24),
-    new THREE.MeshBasicMaterial({ color: 0x090704 })
+    new THREE.MeshBasicMaterial({ map: makeTunnelPeekTexture() })
   );
   hatchRecess.rotation.y = Math.PI;
   hatchRecess.position.set(HATCH_WORLD_X, 0.62, HATCH_WORLD_Z - 0.02);
@@ -397,7 +427,6 @@ window.initRoom1 = function (ctx) {
           playCreak(false);
         }
         const p = (trappedElapsed - 355) / 40;
-        // Lower replacement sheep and fade out the old skeleton at the same time
         sheep2.group.position.y = 3.6 * (1 - p);
         rope.position.y = 3.0 + (1 - p) * 1.1;
         boneMat.opacity = Math.max(0, 1 - p * 1.35);
@@ -410,7 +439,6 @@ window.initRoom1 = function (ctx) {
         }
       } else if (trappedElapsed >= 395 && cyclePhase !== 'done') {
         cyclePhase = 'done';
-        // Hide old skeleton completely, shut the top hatch & kill heavenly lights/overlords
         skeletonGroup.visible = false;
         boneMat.opacity = 0;
         overlordGroup.visible = false;
