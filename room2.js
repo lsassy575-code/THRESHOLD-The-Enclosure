@@ -33,13 +33,20 @@ window.initRoom2 = function (ctx) {
   const interactables = [];
 
   // ---------------------------------------------------------------------------
-  // Door 2 Entrance in the Main Maze (flush against wall face z = 10.0, facing +Z)
+  // Door 2 Entrance + Live 3D RenderTarget Portal into Room 02
   // ---------------------------------------------------------------------------
+  const door2PortalRT = new THREE.WebGLRenderTarget(512, 512);
+  const door2PortalCam = new THREE.PerspectiveCamera(68, 1.36 / 2.38, 0.1, 45);
+  door2PortalCam.position.set(ROOM2_CX, 1.35, ROOM2_START_Z + 1.0);
+  door2PortalCam.lookAt(ROOM2_CX, 1.25, ROOM2_START_Z + 18.0);
+
+  const door2PortalMat = new THREE.MeshBasicMaterial({ map: door2PortalRT.texture });
   const door2Recess = new THREE.Mesh(
     new THREE.PlaneGeometry(1.36, 2.38),
-    new THREE.MeshBasicMaterial({ color: 0x0a0907 })
+    door2PortalMat
   );
   door2Recess.position.set(DOOR2_WORLD_X, 1.19, DOOR2_WORLD_Z + 0.02);
+  door2Recess.visible = false;
   scene.add(door2Recess);
 
   const fTop = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.14, 0.16), darkWoodMat);
@@ -114,6 +121,7 @@ window.initRoom2 = function (ctx) {
     const wallX = isLeft ? ROOM2_CX - HALL_W / 2 : ROOM2_CX + HALL_W / 2;
     const isReal = i === REAL_DOOR_INDEX;
 
+    // Backing behind each door: dark open void for real door, solid brick for dead ends
     const backing = new THREE.Mesh(
       new THREE.PlaneGeometry(1.26, 2.22),
       isReal ? new THREE.MeshBasicMaterial({ color: 0x050504 }) : brickMat
@@ -206,6 +214,17 @@ window.initRoom2 = function (ctx) {
 
   return {
     interactables,
+    renderPortal(renderer) {
+      if (!door2Open && Math.abs(door2Angle) < 0.03) {
+        door2Recess.visible = false;
+        return;
+      }
+      door2Recess.visible = false;
+      renderer.setRenderTarget(door2PortalRT);
+      renderer.render(scene, door2PortalCam);
+      door2Recess.visible = true;
+      renderer.setRenderTarget(null);
+    },
     revealFootprints() {
       footprintsRevealed = true;
       footprintGroup.visible = true;
