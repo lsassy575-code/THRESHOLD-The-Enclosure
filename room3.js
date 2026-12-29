@@ -1,6 +1,7 @@
 // room3.js — Seamless Room 03 module ("The Doorway Vault")
 // Door 3 mounted flush against the NORTH face of pillar (row 4, col 3 -> x=12, z=16, front face z=14)
 // Contains 12 doors: 11 dead ends, 1 real entrance into a crouch tunnel that drops into Room 1's inner ring.
+// Escaped flies from Room 1 burst out when the real door is opened, then vanish to recycle on the next trap cycle.
 window.initRoom3 = function (ctx) {
   const { scene, makeWoodTexture, playCreak, onExitRoom3, onDropIntoRoom1 } = ctx;
 
@@ -173,7 +174,6 @@ window.initRoom3 = function (ctx) {
     if (isReal) realDoorZ = dz;
 
     if (isReal) {
-      // Top half: matching wall panel (bottom half is covered by live tunnelRecess portal)
       const topHeader = new THREE.Mesh(
         new THREE.PlaneGeometry(1.26, 1.11),
         hallWallMat
@@ -244,6 +244,73 @@ window.initRoom3 = function (ctx) {
   tunnelLight.position.set(TUNNEL_START_X + 3.0, TUNNEL_H - 0.18, realDoorZ);
   scene.add(tunnelLight);
 
+  // ---------------------------------------------------------------------------
+  // Escaped Flies Swarm (armed by Room 1; bursts out when real door opens,
+  // then vanishes cleanly so it can be recycled when the trap is sprung again)
+  // ---------------------------------------------------------------------------
+  const DOOR_FLY_COUNT = 110;
+  const dFlyGeo = new THREE.BoxGeometry(0.05, 0.034, 0.05);
+  const dFlyMat = new THREE.MeshBasicMaterial({ color: 0x050505 });
+  const doorFlies = [];
+  let doorFliesArmed = false;
+  let doorFliesActive = false;
+
+  for (let i = 0; i < DOOR_FLY_COUNT; i++) {
+    const m = new THREE.Mesh(dFlyGeo, dFlyMat);
+    m.visible = false;
+    scene.add(m);
+    doorFlies.push({
+      mesh: m,
+      vx: -(2.8 + Math.random() * 4.2),
+      vy: (Math.random() - 0.15) * 1.4,
+      vz: (Math.random() - 0.5) * 3.2,
+      startY: 0.18 + Math.random() * 0.92,
+      startZ: realDoorZ + (Math.random() - 0.5) * (TUNNEL_W - 0.2),
+      phase: Math.random() * Math.PI * 2,
+      delay: Math.random() * 0.45,
+      elapsed: 0,
+      life: 1.4 + Math.random() * 1.1
+    });
+  }
+
+  function playDoorFliesBurst() {
+    const audioCtx = ctx.audioCtx;
+    if (!audioCtx || (ctx.isMuted && ctx.isMuted())) return;
+    if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+    const now = audioCtx.currentTime;
+    const len = Math.floor(audioCtx.sampleRate * 1.35);
+    const buf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      d[i] = (Math.random() * 2 - 1) * Math.sin((i / len) * Math.PI);
+    }
+    const src = audioCtx.createBufferSource();
+    src.buffer = buf;
+    const bp = audioCtx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(240, now);
+    bp.frequency.exponentialRampToValueAtTime(920, now + 0.45);
+    bp.frequency.exponentialRampToValueAtTime(200, now + 1.35);
+    bp.Q.value = 3.0;
+    const g = audioCtx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.28, now + 0.22);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 1.35);
+    src.connect(bp); bp.connect(g); g.connect(audioCtx.destination);
+    src.start(now);
+  }
+
+  function triggerDoorFliesBurst() {
+    doorFliesArmed = false;
+    doorFliesActive = true;
+    playDoorFliesBurst();
+    for (const f of doorFlies) {
+      f.elapsed = 0;
+      f.mesh.position.set(HALL_RIGHT_X + 0.15, f.startY, f.startZ);
+      f.mesh.visible = false;
+    }
+  }
+
   // End-of-tunnel drop portal showing a live view down into Room 1's inner sheep pen
   const dropEndPortalRT = new THREE.WebGLRenderTarget(512, 512);
   const dropEndPortalCam = new THREE.PerspectiveCamera(78, TUNNEL_W / TUNNEL_H, 0.1, 25);
@@ -281,10 +348,12 @@ window.initRoom3 = function (ctx) {
       z: realDoorZ,
       halfW: TUNNEL_W / 2
     },
+    armTunnelFlies() {
+      doorFliesArmed = true;
+    },
     renderPortal(renderer) {
       const prevTarget = renderer.getRenderTarget();
 
-      // Render Door 3's entrance portal (maze -> Room 3)
       if (!door3Open && Math.abs(door3Angle) < 0.03) {
         door3Recess.visible = false;
       } else {
@@ -295,7 +364,6 @@ window.initRoom3 = function (ctx) {
         door3Recess.visible = true;
       }
 
-      // Render Room 3's exit portal (Room 3 -> Sector 00 yellow maze)
       if (!exitDoorOpen && Math.abs(exitDoorAngle) < 0.03) {
         exitRecess.visible = false;
       } else {
@@ -306,7 +374,6 @@ window.initRoom3 = function (ctx) {
         exitRecess.visible = true;
       }
 
-      // Render bottom-half live tunnel view + end-of-tunnel Room 1 drop view when real door is open
       const realDoor = vaultDoors[REAL_DOOR_INDEX];
       if (!realDoor.open && Math.abs(realDoor.angle) < 0.03) {
         tunnelRecess.visible = false;
@@ -347,7 +414,6 @@ window.initRoom3 = function (ctx) {
       return true;
     },
     handleTransition(camera) {
-      // Enter Room 3 from main maze
       if (camera.position.x < 60 && door3Open &&
           Math.abs(camera.position.x - DOOR3_WORLD_X) < 0.72 &&
           camera.position.z < DOOR3_WORLD_Z + 0.4 && camera.position.z > DOOR3_WORLD_Z - 0.9) {
@@ -358,7 +424,6 @@ window.initRoom3 = function (ctx) {
         return;
       }
 
-      // Exit Room 3 back to Sector 00 main maze
       if (camera.position.x > 180 && camera.position.x < 250 && exitDoorOpen &&
           Math.abs(camera.position.x - ROOM3_CX) < 0.75 &&
           camera.position.z < ROOM3_START_Z + 0.85) {
@@ -368,7 +433,6 @@ window.initRoom3 = function (ctx) {
         return;
       }
 
-      // First-time tunnel entry hint
       if (!tunnelEntered && camera.position.x > HALL_RIGHT_X + 0.4 && camera.position.x < TUNNEL_END_X &&
           Math.abs(camera.position.z - realDoorZ) < 0.75) {
         tunnelEntered = true;
@@ -376,7 +440,6 @@ window.initRoom3 = function (ctx) {
         messageTimer = 2.5;
       }
 
-      // Reach end of crouch tunnel -> DROP directly into Room 1's inner sheep pen!
       if (camera.position.x >= TUNNEL_END_X - 1.1 && camera.position.x < 250 &&
           Math.abs(camera.position.z - realDoorZ) < 0.75) {
         tunnelEntered = false;
@@ -413,6 +476,9 @@ window.initRoom3 = function (ctx) {
         playCreak(!d.open);
         if (d.open) {
           if (d.isReal) {
+            if (doorFliesArmed && !doorFliesActive) {
+              triggerDoorFliesBurst();
+            }
             messageText = 'A LOW TUNNEL OPENS AHEAD. CROUCH TO ENTER.';
             messageTimer = 4.5;
           } else {
@@ -429,7 +495,7 @@ window.initRoom3 = function (ctx) {
       if (target && target.startsWith('vaultDoor_')) return 'CLICK/TAP TO OPEN DOOR';
       return '';
     },
-    update(dt) {
+    update(dt, tSec = 0) {
       if (messageTimer > 0) messageTimer -= dt;
       door3Angle += (door3TargetAngle - door3Angle) * Math.min(1, dt * 7);
       door3Pivot.rotation.y = door3Angle;
@@ -438,6 +504,30 @@ window.initRoom3 = function (ctx) {
       for (const d of vaultDoors) {
         d.angle += (d.targetAngle - d.angle) * Math.min(1, dt * 7);
         d.pivot.rotation.y = d.angle;
+      }
+
+      if (doorFliesActive) {
+        let anyLeft = false;
+        for (const f of doorFlies) {
+          f.elapsed += dt;
+          if (f.elapsed < f.delay) {
+            anyLeft = true;
+            continue;
+          }
+          const t = f.elapsed - f.delay;
+          if (t < f.life) {
+            anyLeft = true;
+            f.mesh.visible = true;
+            f.mesh.position.x = (HALL_RIGHT_X + 0.15) + f.vx * t;
+            f.mesh.position.y = Math.max(0.12, f.startY + f.vy * t + Math.sin(tSec * 18 + f.phase) * 0.14);
+            f.mesh.position.z = f.startZ + f.vz * t + Math.cos(tSec * 15 + f.phase) * 0.16;
+          } else {
+            f.mesh.visible = false;
+          }
+        }
+        if (!anyLeft) {
+          doorFliesActive = false;
+        }
       }
     }
   };
