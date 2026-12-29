@@ -405,7 +405,3 @@ window.initRoom1 = function (ctx) {
     }
   };
 };
-
-all i need is that tunnel entrance fixing, that was all.  try again, last try or i will jsu tleave it black 
-
- 
