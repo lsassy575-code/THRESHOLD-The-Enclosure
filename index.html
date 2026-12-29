@@ -802,7 +802,7 @@
       if (room3 && room3.handleTransition) room3.handleTransition(camera, isCrouching);
       if (room4 && room4.handleTransition) room4.handleTransition(camera, isCrouching);
 
-      const climbingOrFalling = !!(room1.isClimbing && room1.isClimbing());
+      const climbingOrFalling = !!(room1.isClimbing && room1.isClimbing()) || !!(room3 && room3.isSliding && room3.isSliding());
       const forward = (keys.up || touchMove.up ? 1 : 0) - (keys.down || touchMove.down ? 1 : 0);
       const strafe = (keys.right || touchMove.right ? 1 : 0) - (keys.left || touchMove.left ? 1 : 0);
       const sprinting = !isCrouching && (keys.sprint || touchSprint);
