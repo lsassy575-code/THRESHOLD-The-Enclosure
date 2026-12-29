@@ -1,7 +1,7 @@
 // room2.js — Seamless Room 02 module ("The Hall of Dead Ends")
 // Door 2 mounted flush against the SOUTH face of pillar (row 2, col 6 -> x=24, z=8, front face z=10)
 window.initRoom2 = function (ctx) {
-  const { scene, makeWoodTexture, playCreak, onExitRoom2, onEnterRoom2 } = ctx;
+  const { scene, makeWoodTexture, playCreak, onExitRoom2 } = ctx;
 
   // Door 2 flush against the SOUTH face of pillar (row 2, col 6 -> x=24, z=8, front face z=10)
   // Visible straight ahead when looking out of Room 1's exit portal!
@@ -18,9 +18,6 @@ window.initRoom2 = function (ctx) {
   let door2Open = false;
   let door2Angle = 0;
   let door2TargetAngle = 0;
-  let exitOpen = false;
-  let exitAngle = 0;
-  let exitTargetAngle = 0;
   let pendingExitTeleport = false;
 
   let messageText = '';
@@ -40,31 +37,31 @@ window.initRoom2 = function (ctx) {
   // ---------------------------------------------------------------------------
   const door2PortalRT = new THREE.WebGLRenderTarget(1024, 1024);
   const door2PortalCam = new THREE.PerspectiveCamera(88, 1.36 / 2.38, 0.1, 60);
-  door2PortalCam.position.set(ROOM2_CX, 1.45, ROOM2_START_Z + 0.5);
-  door2PortalCam.lookAt(ROOM2_CX, 1.15, ROOM2_START_Z + 14.0);
+  door2PortalCam.position.set(ROOM2_CX, 1.45, ROOM2_START_Z + 0.4);
+  door2PortalCam.lookAt(ROOM2_CX, 1.15, ROOM2_START_Z + 12.0);
 
   const door2PortalMat = new THREE.MeshBasicMaterial({
     map: door2PortalRT.texture,
-    color: 0xc2b89d
+    color: 0xb5ab8e
   });
   const door2Recess = new THREE.Mesh(
     new THREE.PlaneGeometry(1.36, 2.38),
     door2PortalMat
   );
-  door2Recess.position.set(DOOR2_WORLD_X, 1.19, DOOR2_WORLD_Z + 0.12);
+  door2Recess.position.set(DOOR2_WORLD_X, 1.19, DOOR2_WORLD_Z + 0.02);
   door2Recess.visible = false;
   scene.add(door2Recess);
 
-  const fTop = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.14, 0.18), darkWoodMat);
-  fTop.position.set(DOOR2_WORLD_X, 2.42, DOOR2_WORLD_Z + 0.16);
-  const fL = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.48, 0.18), darkWoodMat);
-  fL.position.set(DOOR2_WORLD_X - 0.73, 1.24, DOOR2_WORLD_Z + 0.16);
-  const fR = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.48, 0.18), darkWoodMat);
-  fR.position.set(DOOR2_WORLD_X + 0.73, 1.24, DOOR2_WORLD_Z + 0.16);
+  const fTop = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.14, 0.16), darkWoodMat);
+  fTop.position.set(DOOR2_WORLD_X, 2.42, DOOR2_WORLD_Z + 0.05);
+  const fL = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.48, 0.16), darkWoodMat);
+  fL.position.set(DOOR2_WORLD_X - 0.73, 1.24, DOOR2_WORLD_Z + 0.05);
+  const fR = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.48, 0.16), darkWoodMat);
+  fR.position.set(DOOR2_WORLD_X + 0.73, 1.24, DOOR2_WORLD_Z + 0.05);
   scene.add(fTop, fL, fR);
 
   const door2Pivot = new THREE.Group();
-  door2Pivot.position.set(DOOR2_WORLD_X - 0.66, 1.19, DOOR2_WORLD_Z + 0.2);
+  door2Pivot.position.set(DOOR2_WORLD_X - 0.66, 1.19, DOOR2_WORLD_Z + 0.08);
   const door2Mesh = new THREE.Mesh(new THREE.BoxGeometry(1.32, 2.32, 0.09), woodMat);
   door2Mesh.position.set(0.66, 0, 0);
   door2Mesh.userData = { interact: 'door2', room: 'room2' };
@@ -109,27 +106,11 @@ window.initRoom2 = function (ctx) {
     scene.add(l);
   });
 
-  // Live portal looking back out to the main lobby when you turn around inside Room 2
-  const exitPortalRT = new THREE.WebGLRenderTarget(512, 512);
-  const exitPortalCam = new THREE.PerspectiveCamera(80, 1.32 / 2.24, 0.1, 60);
-  exitPortalCam.position.set(DOOR2_WORLD_X, 1.4, DOOR2_WORLD_Z + 3.2);
-  exitPortalCam.lookAt(DOOR2_WORLD_X, 1.25, DOOR2_WORLD_Z + 14.0);
-
-  const exitRecess = new THREE.Mesh(
-    new THREE.PlaneGeometry(1.32, 2.24),
-    new THREE.MeshBasicMaterial({ map: exitPortalRT.texture })
-  );
-  exitRecess.position.set(ROOM2_CX, 1.15, ROOM2_START_Z + 0.04);
-  exitRecess.visible = false;
-  scene.add(exitRecess);
-
-  const exitPivot = new THREE.Group();
-  exitPivot.position.set(ROOM2_CX - 0.65, 1.15, ROOM2_START_Z + 0.1);
+  // Back door to return to main maze
   const exitDoor = new THREE.Mesh(new THREE.BoxGeometry(1.3, 2.2, 0.1), darkWoodMat);
-  exitDoor.position.set(0.65, 0, 0);
+  exitDoor.position.set(ROOM2_CX, 1.1, ROOM2_START_Z + 0.08);
   exitDoor.userData = { interact: 'exitRoom2', room: 'room2' };
-  exitPivot.add(exitDoor);
-  scene.add(exitPivot);
+  scene.add(exitDoor);
   interactables.push(exitDoor);
 
   // 8 Side Doors (4 left, 4 right). Only index 2 on the left side is the real way forward.
@@ -237,30 +218,16 @@ window.initRoom2 = function (ctx) {
   return {
     interactables,
     renderPortal(renderer) {
+      if (!door2Open && Math.abs(door2Angle) < 0.03) {
+        door2Recess.visible = false;
+        return;
+      }
+      door2Recess.visible = false;
       const prevTarget = renderer.getRenderTarget();
-
-      if (door2Open || Math.abs(door2Angle) >= 0.03) {
-        door2Recess.visible = false;
-        exitRecess.visible = false;
-        renderer.setRenderTarget(door2PortalRT);
-        renderer.clear();
-        renderer.render(scene, door2PortalCam);
-        door2Recess.visible = true;
-      } else {
-        door2Recess.visible = false;
-      }
-
-      if (exitOpen || Math.abs(exitAngle) >= 0.03) {
-        door2Recess.visible = false;
-        exitRecess.visible = false;
-        renderer.setRenderTarget(exitPortalRT);
-        renderer.clear();
-        renderer.render(scene, exitPortalCam);
-        exitRecess.visible = true;
-      } else {
-        exitRecess.visible = false;
-      }
-
+      renderer.setRenderTarget(door2PortalRT);
+      renderer.clear();
+      renderer.render(scene, door2PortalCam);
+      door2Recess.visible = true;
       renderer.setRenderTarget(prevTarget);
     },
     revealFootprints() {
@@ -280,19 +247,16 @@ window.initRoom2 = function (ctx) {
       if (pendingExitTeleport) {
         pendingExitTeleport = false;
         camera.position.x = DOOR2_WORLD_X;
-        camera.position.z = DOOR2_WORLD_Z + 1.65;
-        camera.rotation.y = 0;
+        camera.position.z = DOOR2_WORLD_Z + 1.35;
         if (typeof onExitRoom2 === 'function') onExitRoom2(camera);
         return;
       }
 
-      if (camera.position.x < 60 && door2Open &&
-          Math.abs(camera.position.x - DOOR2_WORLD_X) < 0.78 &&
-          camera.position.z > DOOR2_WORLD_Z - 0.4 && camera.position.z < DOOR2_WORLD_Z + 1.0) {
+      if (camera.position.x < 40 && door2Open &&
+          Math.abs(camera.position.x - DOOR2_WORLD_X) < 0.72 &&
+          camera.position.z > DOOR2_WORLD_Z - 0.4 && camera.position.z < DOOR2_WORLD_Z + 0.9) {
         camera.position.x = ROOM2_CX;
-        camera.position.z = ROOM2_START_Z + 1.5;
-        camera.rotation.y = Math.PI;
-        if (typeof onEnterRoom2 === 'function') onEnterRoom2(camera);
+        camera.position.z = ROOM2_START_Z + 1.2;
       }
     },
     triggerInteract(type) {
@@ -307,14 +271,6 @@ window.initRoom2 = function (ctx) {
         return;
       }
       if (type === 'exitRoom2') {
-        if (!exitOpen) {
-          exitOpen = true;
-          exitTargetAngle = -Math.PI * 0.62;
-          playCreak(false);
-          messageText = 'MAIN LOBBY VISIBLE — CLICK AGAIN TO EXIT';
-          messageTimer = 2.5;
-          return;
-        }
         playCreak(true);
         messageText = 'RETURNING TO SECTOR 00...';
         messageTimer = 1.5;
@@ -342,7 +298,7 @@ window.initRoom2 = function (ctx) {
     getPrompt(target) {
       if (messageTimer > 0) return messageText;
       if (target === 'door2') return door2Open ? 'ENTER ROOM 02' : 'CLICK/TAP TO OPEN DOOR 02';
-      if (target === 'exitRoom2') return exitOpen ? 'EXIT TO SECTOR 00' : 'CLICK/TAP TO OPEN EXIT DOOR';
+      if (target === 'exitRoom2') return 'CLICK/TAP TO EXIT TO SECTOR 00';
       if (target && target.startsWith('hallDoor_')) return 'CLICK/TAP TO OPEN DOOR';
       return '';
     },
@@ -350,8 +306,6 @@ window.initRoom2 = function (ctx) {
       if (messageTimer > 0) messageTimer -= dt;
       door2Angle += (door2TargetAngle - door2Angle) * Math.min(1, dt * 7);
       door2Pivot.rotation.y = door2Angle;
-      exitAngle += (exitTargetAngle - exitAngle) * Math.min(1, dt * 7);
-      exitPivot.rotation.y = exitAngle;
       for (const d of hallDoors) {
         d.angle += (d.targetAngle - d.angle) * Math.min(1, dt * 7);
         d.pivot.rotation.y = d.angle;
