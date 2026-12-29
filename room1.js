@@ -378,16 +378,18 @@ window.initRoom1 = function (ctx) {
   activeSheep = sheep1;
 
   // ---------------------------------------------------------------------------
-  // Floating 3D Health Bar above the sheep
+  // Floating 3D Health Bar above the sheep (visible from BOTH sides)
   // ---------------------------------------------------------------------------
   const healthBarGroup = new THREE.Group();
   const hbBg = new THREE.Mesh(
-    new THREE.PlaneGeometry(1.3, 0.18),
-    new THREE.MeshBasicMaterial({ color: 0x1a1612, side: THREE.DoubleSide })
+    new THREE.BoxGeometry(1.3, 0.18, 0.04),
+    new THREE.MeshBasicMaterial({ color: 0x1a1612 })
   );
-  const hbFillMat = new THREE.MeshBasicMaterial({ color: 0x52c44d, side: THREE.DoubleSide });
-  const hbFill = new THREE.Mesh(new THREE.PlaneGeometry(1.22, 0.11), hbFillMat);
-  hbFill.position.z = 0.01;
+  const hbFillMat = new THREE.MeshBasicMaterial({ color: 0x52c44d });
+  const hbFill = new THREE.Mesh(
+    new THREE.BoxGeometry(1.22, 0.11, 0.06),
+    hbFillMat
+  );
   healthBarGroup.add(hbBg, hbFill);
   healthBarGroup.position.set(RITUAL_CX, 2.05, RITUAL_CZ);
   scene.add(healthBarGroup);
@@ -411,7 +413,7 @@ window.initRoom1 = function (ctx) {
     signGeo,
     new THREE.MeshBasicMaterial({ map: signTex, side: THREE.DoubleSide })
   );
-  signMesh.position.set(RITUAL_CX, 3.65, RITUAL_CZ);
+  signMesh.position.set(RITUAL_CX, 3.85, RITUAL_CZ);
   scene.add(signMesh);
 
   // ---------------------------------------------------------------------------
@@ -563,12 +565,12 @@ window.initRoom1 = function (ctx) {
   sheep2.group.visible = false;
   scene.add(sheep2.group);
 
-  // Inner & outer wooden poles
-  const poleGeo = new THREE.CylinderGeometry(0.11, 0.14, 2.9, 8);
+  // Inner & outer wooden poles (shortened so they never block the curved sign)
+  const poleGeo = new THREE.CylinderGeometry(0.11, 0.14, 2.15, 8);
   for (let i = 0; i < 28; i++) {
     const a = (i / 28) * Math.PI * 2;
     const pole = new THREE.Mesh(poleGeo, woodMat);
-    pole.position.set(RITUAL_CX + Math.cos(a) * INNER_FENCE_R, 1.45, RITUAL_CZ + Math.sin(a) * INNER_FENCE_R);
+    pole.position.set(RITUAL_CX + Math.cos(a) * INNER_FENCE_R, 1.075, RITUAL_CZ + Math.sin(a) * INNER_FENCE_R);
     scene.add(pole);
   }
   for (let i = 0; i < 42; i++) {
@@ -577,7 +579,7 @@ window.initRoom1 = function (ctx) {
     const pz = RITUAL_CZ + Math.sin(a) * OUTER_FENCE_R;
     if (pz < RITUAL_CZ - 3.3 && Math.abs(px - RITUAL_CX) < 0.72) continue;
     const pole = new THREE.Mesh(poleGeo, darkWoodMat);
-    pole.position.set(px, 1.45, pz);
+    pole.position.set(px, 1.075, pz);
     scene.add(pole);
   }
 
