@@ -3,8 +3,8 @@
 // Includes Main Lobby Door 04 at (28.0, 14.0) (north face of pillar MAP[4][7], facing -Z).
 // Two-way live 3D portals between Room 4 and the Main Lobby using hollow 3-bar frames,
 // synced door open/close state on both sides, synced winchCable, LIVE Supabase
-// Experiment Results leaderboard (with auto-applied start-screen tag + 2-minute edit window),
-// aimable laser enlarger with dedicated FIRE / ACTIVATE button, smooth reverse shrink,
+// Experiment Results leaderboard (auto-tagged from the start screen),
+// aimable laser enlarger with centered FIRE / ACTIVATE button, smooth reverse shrink,
 // enlargement hum SFX, proximity sheep bleating, and onExitToLobby hook.
 window.initRoom4 = function (ctx) {
   const {
@@ -515,9 +515,9 @@ window.initRoom4 = function (ctx) {
   scene.add(mainLight, fillLight);
 
   // ---------------------------------------------------------------------------
-  // Bird's-Eye Portal in the Center Floor -> Room 1
+  // Bird's-Eye Portal in the Center Floor -> Room 1 (512x512 for crisp FPS)
   // ---------------------------------------------------------------------------
-  const birdEyeRT = new THREE.WebGLRenderTarget(1024, 1024);
+  const birdEyeRT = new THREE.WebGLRenderTarget(512, 512);
   const birdEyeCam = new THREE.PerspectiveCamera(78, 1.0, 0.1, 20);
   birdEyeCam.position.set(R1_CX, 4.25, R1_CZ + 1.85);
   birdEyeCam.up.set(0, 1, 0);
@@ -673,7 +673,7 @@ window.initRoom4 = function (ctx) {
   scene.add(waitBayFloor, waitRail, waitingSheep1);
 
   // ---------------------------------------------------------------------------
-  // North Wall: Live Experiment Results Screen + FIRE / ACTIVATE + SET TAG
+  // North Wall: Live Experiment Results Screen + Centered FIRE / ACTIVATE
   // ---------------------------------------------------------------------------
   const screenMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
   const boardFrame = new THREE.Mesh(new THREE.BoxGeometry(4.8, 2.55, 0.14), steelMat);
@@ -685,26 +685,16 @@ window.initRoom4 = function (ctx) {
   const fireBtnMat = new THREE.MeshBasicMaterial({
     map: makeButtonTexture('WAITING FOR ROPE', '#151c20', '#58717a')
   });
-  const fireBtnHousing = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.48, 0.14), steelMat);
-  fireBtnHousing.position.set(ROOM4_CX - 1.15, 0.56, ROOM4_CZ - 4.84);
-  const fireBtnFace = new THREE.Mesh(new THREE.PlaneGeometry(2.02, 0.38), fireBtnMat);
-  fireBtnFace.position.set(ROOM4_CX - 1.15, 0.56, ROOM4_CZ - 4.76);
+  const fireBtnHousing = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.5, 0.14), steelMat);
+  fireBtnHousing.position.set(ROOM4_CX, 0.56, ROOM4_CZ - 4.84);
+  const fireBtnFace = new THREE.Mesh(new THREE.PlaneGeometry(2.64, 0.4), fireBtnMat);
+  fireBtnFace.position.set(ROOM4_CX, 0.56, ROOM4_CZ - 4.76);
   fireBtnFace.userData = { interact: 'fireEnlargerBtn', room: 'room4' };
 
-  const tagBtnMat = new THREE.MeshBasicMaterial({
-    map: makeButtonTexture('SET 3-LETTER TAG', '#151c20', '#58717a')
-  });
-  const tagBtnHousing = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.48, 0.14), steelMat);
-  tagBtnHousing.position.set(ROOM4_CX + 1.15, 0.56, ROOM4_CZ - 4.84);
-  const tagBtnFace = new THREE.Mesh(new THREE.PlaneGeometry(2.02, 0.38), tagBtnMat);
-  tagBtnFace.position.set(ROOM4_CX + 1.15, 0.56, ROOM4_CZ - 4.76);
-  tagBtnFace.userData = { interact: 'setTagBtn', room: 'room4' };
-
-  scene.add(boardFrame, screenMesh, fireBtnHousing, fireBtnFace, tagBtnHousing, tagBtnFace);
-  interactables.push(screenMesh, fireBtnFace, tagBtnFace);
+  scene.add(boardFrame, screenMesh, fireBtnHousing, fireBtnFace);
+  interactables.push(screenMesh, fireBtnFace);
 
   let lastSecShown = -1;
-  let lastTagSecShown = -1;
   function updateFireButtonUI() {
     if (fireBtnMat.map) fireBtnMat.map.dispose();
     if (doorPhase === 'aimed') {
@@ -723,17 +713,6 @@ window.initRoom4 = function (ctx) {
     fireBtnMat.needsUpdate = true;
   }
 
-  function updateTagButtonUI() {
-    if (tagBtnMat.map) tagBtnMat.map.dispose();
-    if (canEditTag()) {
-      const rem = Math.max(0, Math.ceil((myScoreCreatedAt + 120000 - Date.now()) / 1000));
-      tagBtnMat.map = makeButtonTexture(`SET TAG (${rem}S)`, '#2e2712', '#ffd166');
-    } else {
-      tagBtnMat.map = makeButtonTexture('TAG LOCKED', '#151c20', '#58717a');
-    }
-    tagBtnMat.needsUpdate = true;
-  }
-
   function refreshLeaderboardScreen() {
     if (typeof getRoom1Stats === 'function') {
       const s = getRoom1Stats();
@@ -743,7 +722,6 @@ window.initRoom4 = function (ctx) {
     screenMat.map = makeLeaderboardTexture();
     screenMat.needsUpdate = true;
     updateFireButtonUI();
-    updateTagButtonUI();
   }
 
   // Initial load so the screen has live data even before entering Room 4
@@ -752,7 +730,7 @@ window.initRoom4 = function (ctx) {
   // ---------------------------------------------------------------------------
   // Room 4 East Wall: Tiny Exit Door -> LIVE 3D PORTAL straight to Main Lobby
   // ---------------------------------------------------------------------------
-  const lobbyPortalRT = new THREE.WebGLRenderTarget(512, 512);
+  const lobbyPortalRT = new THREE.WebGLRenderTarget(256, 256);
   const lobbyPortalCam = new THREE.PerspectiveCamera(78, 1.32 / 2.32, 0.1, 45);
   lobbyPortalCam.position.set(LOBBY_D4_X, 1.45, LOBBY_D4_Z - 0.25);
   lobbyPortalCam.lookAt(LOBBY_D4_X, 1.35, LOBBY_D4_Z - 12.0);
@@ -794,7 +772,7 @@ window.initRoom4 = function (ctx) {
   // ---------------------------------------------------------------------------
   // Main Lobby Door 04 -> LIVE 3D PORTAL straight into Room 4 (Sheep Overseer)
   // ---------------------------------------------------------------------------
-  const r4PortalRT = new THREE.WebGLRenderTarget(512, 512);
+  const r4PortalRT = new THREE.WebGLRenderTarget(256, 256);
   const r4PortalCam = new THREE.PerspectiveCamera(78, 1.32 / 2.32, 0.1, 30);
   r4PortalCam.position.set(ROOM4_CX + 5.2, 1.5, ROOM4_CZ);
   r4PortalCam.lookAt(ROOM4_CX - 3.0, 1.25, ROOM4_CZ);
@@ -899,9 +877,7 @@ window.initRoom4 = function (ctx) {
         } else {
           lobbyRecess.visible = false;
         }
-      }
-
-      if (lobbyDoorOpen || Math.abs(lobbyDoorAngle) > 0.03) {
+      } else if (lobbyDoorOpen || Math.abs(lobbyDoorAngle) > 0.03) {
         r4Recess.visible = false;
         renderer.setRenderTarget(r4PortalRT);
         renderer.clear();
@@ -992,35 +968,6 @@ window.initRoom4 = function (ctx) {
           messageText = 'WAITING FOR ROPE TO FINISH RETRACTING.';
           messageTimer = 2.6;
         }
-      } else if (type === 'setTagBtn') {
-        if (!canEditTag()) {
-          playConsoleBeep(240);
-          messageText = '2-MINUTE TAG WINDOW EXPIRED (OR NO RUN LOGGED).';
-          messageTimer = 2.8;
-          return;
-        }
-        if (document.exitPointerLock) document.exitPointerLock();
-        const input = window.prompt('Enter your 3-letter arcade tag (A-Z only):', '');
-        if (!input) return;
-        const clean = input.trim().toUpperCase();
-        if (!/^[A-Z]{3}$/.test(clean)) {
-          playConsoleBeep(240);
-          messageText = 'TAG MUST BE EXACTLY 3 LETTERS (A-Z).';
-          messageTimer = 3.0;
-          return;
-        }
-        setMyArcadeTag(clean).then((ok) => {
-          if (ok) {
-            playConsoleBeep(840);
-            messageText = `TAG UPDATED TO ${clean}!`;
-            messageTimer = 3.0;
-            loadLiveLeaderboard();
-          } else {
-            playConsoleBeep(240);
-            messageText = 'TAG REJECTED (BLOCKED WORD OR WINDOW CLOSED).';
-            messageTimer = 3.2;
-          }
-        });
       } else if (type === 'resultsScreen') {
         viewPage = (viewPage + 1) % 3;
         refreshLeaderboardScreen();
@@ -1063,9 +1010,6 @@ window.initRoom4 = function (ctx) {
         if (doorPhase === 'primed') return 'AIM LASER AT DOOR 04 FIRST';
         return 'ENLARGER STANDBY';
       }
-      if (target === 'setTagBtn') {
-        return canEditTag() ? 'CLICK/TAP TO SET 3-LETTER TAG' : 'TAG EDIT WINDOW LOCKED';
-      }
       if (target === 'resultsScreen') {
         return 'CLICK/TAP TO CYCLE / REFRESH LIVE RESULTS';
       }
@@ -1083,13 +1027,6 @@ window.initRoom4 = function (ctx) {
     },
     update(dt, tSec) {
       if (messageTimer > 0) messageTimer -= dt;
-
-      // Update countdown on the SET TAG button once per second while window is open
-      const tagSec = canEditTag() ? Math.ceil((myScoreCreatedAt + 120000 - Date.now()) / 1000) : 0;
-      if (tagSec !== lastTagSecShown) {
-        lastTagSecShown = tagSec;
-        updateTagButtonUI();
-      }
 
       if (typeof getRoom1Stats === 'function') {
         const s = getRoom1Stats();
