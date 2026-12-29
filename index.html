@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-<title>THRESHOLD — Main Lobby</title>
+<title>THRESHOLD</title>
 <style>
   * {
     box-sizing: border-box;
@@ -30,6 +30,7 @@
     height: 100%;
   }
 
+  /* Subtle vignette & film grain */
   #vignette {
     position: fixed;
     inset: 0;
@@ -38,6 +39,7 @@
     z-index: 5;
   }
 
+  /* Crosshair */
   #crosshair {
     position: fixed;
     top: 50%;
@@ -51,49 +53,9 @@
     pointer-events: none;
     z-index: 10;
     display: none;
-    transition: transform 0.1s, background 0.1s;
   }
 
-  #crosshair.interactive {
-    transform: scale(1.8);
-    background: rgba(255, 210, 110, 0.95);
-  }
-
-  #prompt {
-    position: fixed;
-    top: 56%;
-    left: 50%;
-    transform: translateX(-50%);
-    font-size: 12px;
-    letter-spacing: 0.18em;
-    color: #f5e6a3;
-    text-shadow: 0 0 8px rgba(0, 0, 0, 0.9);
-    pointer-events: none;
-    z-index: 15;
-    opacity: 0;
-    transition: opacity 0.2s;
-    text-transform: uppercase;
-    text-align: center;
-  }
-
-  #prompt.visible { opacity: 1; }
-
-  /* Brief fade-out transition when entering a room door */
-  #fade {
-    position: fixed;
-    inset: 0;
-    background: #0d0c08;
-    opacity: 0;
-    pointer-events: none;
-    z-index: 50;
-    transition: opacity 0.55s ease;
-  }
-
-  #fade.active {
-    opacity: 1;
-    pointer-events: auto;
-  }
-
+  /* Top-right utility buttons */
   #hud-top {
     position: fixed;
     top: max(12px, env(safe-area-inset-top));
@@ -122,6 +84,7 @@
     border-color: rgba(240, 226, 150, 0.85);
   }
 
+  /* Start / Pause Overlay */
   #overlay {
     position: fixed;
     inset: 0;
@@ -175,9 +138,10 @@
     letter-spacing: 0.1em;
     opacity: 0.6;
     line-height: 1.9;
-    max-width: 480px;
+    max-width: 440px;
   }
 
+  /* Mobile Touch Controls */
   #touch-controls {
     position: fixed;
     inset: 0;
@@ -186,8 +150,11 @@
     display: none;
   }
 
-  #touch-controls.visible { display: block; }
+  #touch-controls.visible {
+    display: block;
+  }
 
+  /* Right-side touch-drag look zone */
   #look-zone {
     position: fixed;
     top: 0;
@@ -197,6 +164,7 @@
     pointer-events: auto;
   }
 
+  /* Bottom-left sliding D-pad */
   #dpad {
     position: fixed;
     bottom: max(24px, env(safe-area-inset-bottom));
@@ -230,7 +198,9 @@
     transform: scale(0.95);
   }
 
-  .dpad-spacer { pointer-events: none; }
+  .dpad-spacer {
+    pointer-events: none;
+  }
 
   #dpad-center {
     border-radius: 50%;
@@ -238,20 +208,21 @@
     border: 1px dashed rgba(220, 204, 130, 0.22);
   }
 
-  .action-btn {
+  /* Bottom-right Sprint toggle */
+  #sprint-btn {
     position: fixed;
-    right: max(24px, env(safe-area-inset-right));
     bottom: max(36px, env(safe-area-inset-bottom));
-    width: 66px;
-    height: 66px;
+    right: max(24px, env(safe-area-inset-right));
+    width: 68px;
+    height: 68px;
     border-radius: 50%;
     pointer-events: auto;
     background: rgba(28, 25, 14, 0.46);
     border: 1px solid rgba(220, 204, 130, 0.38);
     color: #ede3a8;
     font-family: inherit;
-    font-size: 10px;
-    letter-spacing: 0.12em;
+    font-size: 11px;
+    letter-spacing: 0.14em;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -259,7 +230,7 @@
     -webkit-backdrop-filter: blur(4px);
   }
 
-  .action-btn.active {
+  #sprint-btn.active {
     background: rgba(220, 204, 130, 0.35);
     border-color: rgba(245, 232, 165, 0.95);
     box-shadow: 0 0 14px rgba(235, 215, 120, 0.3);
@@ -271,8 +242,6 @@
 <canvas id="game-canvas"></canvas>
 <div id="vignette"></div>
 <div id="crosshair"></div>
-<div id="prompt"></div>
-<div id="fade"></div>
 
 <div id="hud-top">
   <button class="hud-btn" id="touch-toggle">TOUCH</button>
@@ -292,91 +261,120 @@
     <div class="dpad-btn" data-dir="down">&#9660;</div>
     <div class="dpad-spacer"></div>
   </div>
-  <button class="action-btn" id="sprint-btn">RUN</button>
+  <button id="sprint-btn">RUN</button>
 </div>
 
 <div id="overlay">
   <h1>THRESHOLD</h1>
-  <div class="subtitle">Sector 00 &mdash; Main Lobby</div>
+  <div class="subtitle">Sector 00 &mdash; Transitional Space</div>
   <button id="enter-btn">ENTER</button>
   <div class="controls-hint">
-    Walk up to any door and click/tap to enter the room.<br />
-    PC: WASD to move &bull; Shift to sprint &bull; Mouse to look &bull; ESC to pause<br />
-    Mobile: D-pad (left) &bull; Drag to look (right) &bull; Tap doors &bull; RUN toggle
+    PC: WASD / Arrows to move &bull; Shift to sprint &bull; Mouse to look &bull; ESC to pause<br />
+    Mobile: Sliding D-pad (left) &bull; Drag to look (right) &bull; RUN toggle
   </div>
 </div>
 
 <script src="https://unpkg.com/three@0.160.0/build/three.min.js"></script>
 <script>
 (() => {
+  // ---------------------------------------------------------------------------
+  // State & Config
+  // ---------------------------------------------------------------------------
   const isTouchDevice = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
   let touchEnabled = isTouchDevice;
   let isPlaying = false;
   let isMuted = false;
-  let transitioning = false;
 
   const WALL_HEIGHT = 3.2;
   const TILE_SIZE = 4.0;
   const PLAYER_HEIGHT = 1.65;
-  const PLAYER_RADIUS = 0.38;
-  const WALK_SPEED = 3.8;
-  const SPRINT_SPEED = 6.4;
+  const PLAYER_RADIUS = 0.42;
+  const WALK_SPEED = 3.6;
+  const SPRINT_SPEED = 6.2;
 
-  // Lobby layout: clean open hub with doors lined up along the walls
+  // Map layout: 1 = wall, 0 = floor
   const MAP = [
-    [1,1,1,1,1,1,1],
-    [1,0,0,0,0,0,1],
-    [1,0,0,0,0,0,1],
-    [1,0,0,0,0,0,1],
-    [1,0,0,0,0,0,1],
-    [1,0,0,0,0,0,1],
-    [1,1,1,1,1,1,1]
+    [1,1,1,1,1,1,1,1,1,1,1,1],
+    [1,0,0,0,1,0,0,0,0,0,0,1],
+    [1,0,1,0,1,0,1,1,0,1,0,1],
+    [1,0,0,0,0,0,0,0,0,1,0,1],
+    [1,1,0,1,0,0,0,1,0,0,0,1],
+    [1,0,0,0,0,0,0,0,0,1,0,1],
+    [1,0,1,0,0,1,0,0,0,0,0,1],
+    [1,0,0,0,0,0,0,1,0,1,0,1],
+    [1,0,1,1,0,1,0,0,0,0,0,1],
+    [1,0,0,0,0,0,0,0,1,0,0,1],
+    [1,1,1,1,1,1,1,1,1,1,1,1]
   ];
 
   // ---------------------------------------------------------------------------
-  // Procedural Textures
+  // Procedural Canvas Textures
   // ---------------------------------------------------------------------------
   function makeWallpaperTexture() {
     const c = document.createElement('canvas');
-    c.width = 512; c.height = 512;
+    c.width = 512;
+    c.height = 512;
     const ctx = c.getContext('2d');
+
+    // Base yellowed tint
     ctx.fillStyle = '#c4b46b';
     ctx.fillRect(0, 0, 512, 512);
+
+    // Subtle vertical stripes
     for (let x = 0; x < 512; x += 32) {
       ctx.fillStyle = x % 64 === 0 ? 'rgba(130, 114, 48, 0.16)' : 'rgba(235, 222, 148, 0.10)';
       ctx.fillRect(x, 0, 16, 512);
     }
+
+    // Subtle diamond / arrow motif
     ctx.strokeStyle = 'rgba(105, 92, 38, 0.18)';
     ctx.lineWidth = 2;
     for (let y = 24; y < 512; y += 64) {
       for (let x = 16; x < 512; x += 64) {
         ctx.beginPath();
-        ctx.moveTo(x, y - 10); ctx.lineTo(x + 8, y);
-        ctx.lineTo(x, y + 10); ctx.lineTo(x - 8, y);
-        ctx.closePath(); ctx.stroke();
+        ctx.moveTo(x, y - 10);
+        ctx.lineTo(x + 8, y);
+        ctx.lineTo(x, y + 10);
+        ctx.lineTo(x - 8, y);
+        ctx.closePath();
+        ctx.stroke();
       }
     }
+
+    // Damp staining near bottom baseboard
     const grad = ctx.createLinearGradient(0, 340, 0, 512);
     grad.addColorStop(0, 'rgba(62, 52, 20, 0)');
     grad.addColorStop(1, 'rgba(42, 34, 12, 0.55)');
-    ctx.fillStyle = grad; ctx.fillRect(0, 340, 512, 172);
-    ctx.fillStyle = '#3b321b'; ctx.fillRect(0, 482, 512, 30);
-    ctx.fillStyle = '#251f10'; ctx.fillRect(0, 480, 512, 3);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 340, 512, 172);
+
+    // Baseboard
+    ctx.fillStyle = '#3b321b';
+    ctx.fillRect(0, 482, 512, 30);
+    ctx.fillStyle = '#251f10';
+    ctx.fillRect(0, 480, 512, 3);
+
+    // Fine grain
     for (let i = 0; i < 4500; i++) {
       ctx.fillStyle = Math.random() > 0.5 ? 'rgba(255,250,210,0.06)' : 'rgba(40,32,12,0.07)';
       ctx.fillRect(Math.random() * 512, Math.random() * 512, 2, 2);
     }
+
     const tex = new THREE.CanvasTexture(c);
-    tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.ClampToEdgeWrapping;
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.ClampToEdgeWrapping;
     return tex;
   }
 
   function makeCarpetTexture() {
     const c = document.createElement('canvas');
-    c.width = 256; c.height = 256;
+    c.width = 256;
+    c.height = 256;
     const ctx = c.getContext('2d');
+
     ctx.fillStyle = '#736535';
     ctx.fillRect(0, 0, 256, 256);
+
     for (let i = 0; i < 9000; i++) {
       const r = Math.random();
       if (r < 0.33) ctx.fillStyle = 'rgba(48, 40, 18, 0.35)';
@@ -384,18 +382,24 @@
       else ctx.fillStyle = 'rgba(92, 80, 36, 0.32)';
       ctx.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
     }
+
     const tex = new THREE.CanvasTexture(c);
-    tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.RepeatWrapping;
-    tex.repeat.set(8, 8);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(14, 14);
     return tex;
   }
 
   function makeCeilingTexture() {
     const c = document.createElement('canvas');
-    c.width = 256; c.height = 256;
+    c.width = 256;
+    c.height = 256;
     const ctx = c.getContext('2d');
+
     ctx.fillStyle = '#b9ad78';
     ctx.fillRect(0, 0, 256, 256);
+
+    // Acoustic tile grid
     ctx.strokeStyle = '#6f6642';
     ctx.lineWidth = 4;
     ctx.strokeRect(0, 0, 256, 256);
@@ -403,52 +407,22 @@
     ctx.moveTo(128, 0); ctx.lineTo(128, 256);
     ctx.moveTo(0, 128); ctx.lineTo(256, 128);
     ctx.stroke();
+
+    // Pinhole speckles
     for (let i = 0; i < 3000; i++) {
       ctx.fillStyle = 'rgba(65, 58, 32, 0.25)';
       ctx.fillRect(Math.random() * 256, Math.random() * 256, 1.5, 1.5);
     }
-    const tex = new THREE.CanvasTexture(c);
-    tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.RepeatWrapping;
-    tex.repeat.set(12, 12);
-    return tex;
-  }
 
-  function makeWoodTexture(base = '#594228') {
-    const c = document.createElement('canvas');
-    c.width = 256; c.height = 256;
-    const ctx = c.getContext('2d');
-    ctx.fillStyle = base;
-    ctx.fillRect(0, 0, 256, 256);
-    for (let i = 0; i < 120; i++) {
-      ctx.fillStyle = Math.random() > 0.5 ? 'rgba(30,18,8,0.28)' : 'rgba(130,98,60,0.18)';
-      ctx.fillRect(Math.random() * 256, 0, 2 + Math.random() * 5, 256);
-    }
     const tex = new THREE.CanvasTexture(c);
-    tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.RepeatWrapping;
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(22, 22);
     return tex;
-  }
-
-  function makeDoorSignTexture(label, sublabel, isOpen) {
-    const c = document.createElement('canvas');
-    c.width = 512; c.height = 160;
-    const ctx = c.getContext('2d');
-    ctx.fillStyle = '#1f1b10';
-    ctx.fillRect(0, 0, 512, 160);
-    ctx.strokeStyle = isOpen ? '#d6c67d' : '#5e5536';
-    ctx.lineWidth = 6;
-    ctx.strokeRect(8, 8, 496, 144);
-    ctx.fillStyle = isOpen ? '#ede3a8' : '#807655';
-    ctx.font = 'bold 48px "Courier New", monospace';
-    ctx.textAlign = 'center';
-    ctx.fillText(label, 256, 72);
-    ctx.font = '28px "Courier New", monospace';
-    ctx.fillStyle = isOpen ? '#d6c67d' : '#635c45';
-    ctx.fillText(sublabel, 256, 120);
-    return new THREE.CanvasTexture(c);
   }
 
   // ---------------------------------------------------------------------------
-  // Web Audio
+  // Web Audio API (Fluorescent Hum + Carpet Footsteps)
   // ---------------------------------------------------------------------------
   let audioCtx = null;
   let humGain = null;
@@ -461,19 +435,27 @@
     const AudioContext = window.AudioContext || window.webkitAudioContext;
     if (!AudioContext) return;
     audioCtx = new AudioContext();
+
+    // 60Hz & 120Hz fluorescent hum
     humGain = audioCtx.createGain();
     humGain.gain.value = isMuted ? 0 : 0.045;
     humGain.connect(audioCtx.destination);
+
     [60, 120].forEach((freq, idx) => {
       const osc = audioCtx.createOscillator();
       osc.type = idx === 0 ? 'sawtooth' : 'sine';
       osc.frequency.value = freq;
+
       const filter = audioCtx.createBiquadFilter();
       filter.type = 'lowpass';
       filter.frequency.value = idx === 0 ? 180 : 300;
+
       const g = audioCtx.createGain();
       g.gain.value = idx === 0 ? 0.5 : 0.35;
-      osc.connect(filter); filter.connect(g); g.connect(humGain);
+
+      osc.connect(filter);
+      filter.connect(g);
+      g.connect(humGain);
       osc.start();
     });
   }
@@ -487,36 +469,26 @@
     for (let i = 0; i < bufferSize; i++) {
       data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.35));
     }
+
     const noise = audioCtx.createBufferSource();
     noise.buffer = buffer;
+
     const filter = audioCtx.createBiquadFilter();
     filter.type = 'lowpass';
     filter.frequency.value = sprinting ? 480 : 340;
+
     const gain = audioCtx.createGain();
     gain.gain.setValueAtTime(sprinting ? 0.14 : 0.08, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
-    noise.connect(filter); filter.connect(gain); gain.connect(audioCtx.destination);
+
+    noise.connect(filter);
+    filter.connect(gain);
+    gain.connect(audioCtx.destination);
     noise.start(now);
   }
 
-  function playDoorCreak() {
-    if (!audioCtx || isMuted) return;
-    const now = audioCtx.currentTime;
-    const osc = audioCtx.createOscillator();
-    osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(160, now);
-    osc.frequency.exponentialRampToValueAtTime(95, now + 0.45);
-    const filter = audioCtx.createBiquadFilter();
-    filter.type = 'bandpass'; filter.frequency.value = 250;
-    const gain = audioCtx.createGain();
-    gain.gain.setValueAtTime(0.08, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
-    osc.connect(filter); filter.connect(gain); gain.connect(audioCtx.destination);
-    osc.start(now); osc.stop(now + 0.5);
-  }
-
   // ---------------------------------------------------------------------------
-  // Three.js Scene
+  // Three.js Scene Setup
   // ---------------------------------------------------------------------------
   const canvas = document.getElementById('game-canvas');
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -525,38 +497,51 @@
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x16140b);
-  scene.fog = new THREE.FogExp2(0x1a170c, 0.055);
+  scene.fog = new THREE.FogExp2(0x1a170c, 0.068);
 
   const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.1, 60);
   camera.rotation.order = 'YXZ';
-  camera.position.set(3 * TILE_SIZE, PLAYER_HEIGHT, 4 * TILE_SIZE);
+  camera.position.set(5 * TILE_SIZE, PLAYER_HEIGHT, 5 * TILE_SIZE);
 
-  let yaw = 0; // Facing directly north (-Z) toward Room 01 door
-  let pitch = 0;
-
-  scene.add(new THREE.AmbientLight(0xd9c982, 0.58));
+  // Ambient lighting
+  const ambient = new THREE.AmbientLight(0xd9c982, 0.52);
+  scene.add(ambient);
 
   const mapW = MAP[0].length * TILE_SIZE;
   const mapH = MAP.length * TILE_SIZE;
 
-  const floor = new THREE.Mesh(
-    new THREE.PlaneGeometry(mapW, mapH),
-    new THREE.MeshStandardMaterial({ map: makeCarpetTexture(), roughness: 0.95 })
-  );
+  // Floor
+  const floorGeo = new THREE.PlaneGeometry(mapW, mapH);
+  const floorMat = new THREE.MeshStandardMaterial({
+    map: makeCarpetTexture(),
+    roughness: 0.95,
+    metalness: 0.0
+  });
+  const floor = new THREE.Mesh(floorGeo, floorMat);
   floor.rotation.x = -Math.PI / 2;
   floor.position.set(mapW / 2 - TILE_SIZE / 2, 0, mapH / 2 - TILE_SIZE / 2);
   scene.add(floor);
 
-  const ceiling = new THREE.Mesh(
-    new THREE.PlaneGeometry(mapW, mapH),
-    new THREE.MeshStandardMaterial({ map: makeCeilingTexture(), roughness: 0.9 })
-  );
+  // Ceiling
+  const ceilGeo = new THREE.PlaneGeometry(mapW, mapH);
+  const ceilMat = new THREE.MeshStandardMaterial({
+    map: makeCeilingTexture(),
+    roughness: 0.9,
+    metalness: 0.0
+  });
+  const ceiling = new THREE.Mesh(ceilGeo, ceilMat);
   ceiling.rotation.x = Math.PI / 2;
   ceiling.position.set(mapW / 2 - TILE_SIZE / 2, WALL_HEIGHT, mapH / 2 - TILE_SIZE / 2);
   scene.add(ceiling);
 
+  // Walls & Fluorescent Ceiling Lights
   const wallGeo = new THREE.BoxGeometry(TILE_SIZE, WALL_HEIGHT, TILE_SIZE);
-  const wallMat = new THREE.MeshStandardMaterial({ map: makeWallpaperTexture(), roughness: 0.85, metalness: 0.05 });
+  const wallMat = new THREE.MeshStandardMaterial({
+    map: makeWallpaperTexture(),
+    roughness: 0.85,
+    metalness: 0.05
+  });
+
   const panelGeo = new THREE.PlaneGeometry(1.6, 0.65);
   const lights = [];
 
@@ -569,106 +554,26 @@
         wall.position.set(wx, WALL_HEIGHT / 2, wz);
         scene.add(wall);
       } else if ((x + z) % 2 === 0) {
+        const isFlicker = (x === 3 && z === 5) || (x === 7 && z === 4) || (x === 5 && z === 8);
         const panelMat = new THREE.MeshBasicMaterial({ color: 0xf7f1c6 });
         const panel = new THREE.Mesh(panelGeo, panelMat);
         panel.rotation.x = Math.PI / 2;
         panel.position.set(wx, WALL_HEIGHT - 0.02, wz);
         scene.add(panel);
-        if (x === 3 || (x === 1 && z === 3) || (x === 5 && z === 3)) {
-          const light = new THREE.PointLight(0xf3e8a6, 1.5, 16, 1.3);
+
+        // Add selective point lights for atmosphere without hurting mobile FPS
+        if (x % 2 === 1 && z % 2 === 1) {
+          const light = new THREE.PointLight(0xf3e8a6, 1.35, 13, 1.4);
           light.position.set(wx, WALL_HEIGHT - 0.35, wz);
           scene.add(light);
-          lights.push({ light, panelMat, baseIntensity: 1.5, flicker: x === 5 && z === 3, seed: Math.random() * 100 });
+          lights.push({ light, panelMat, baseIntensity: 1.35, flicker: isFlicker, seed: Math.random() * 100 });
         }
       }
     }
   }
 
   // ---------------------------------------------------------------------------
-  // Lobby Doors (Doors lead directly to room1.html, room2.html, etc.)
-  // ---------------------------------------------------------------------------
-  const woodMat = new THREE.MeshStandardMaterial({ map: makeWoodTexture('#594025'), roughness: 0.9 });
-  const lockedWoodMat = new THREE.MeshStandardMaterial({ map: makeWoodTexture('#332b1f'), roughness: 0.95 });
-  const frameMat = new THREE.MeshStandardMaterial({ map: makeWoodTexture('#2e2214'), roughness: 0.95 });
-  const interactables = [];
-
-  function createLobbyDoor({ x, z, rotY, label, sublabel, href, unlocked }) {
-    const group = new THREE.Group();
-    group.position.set(x, 0, z);
-    group.rotation.y = rotY;
-
-    // Frame
-    const fTop = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.16, 0.18), frameMat);
-    fTop.position.set(0, 2.48, 0.05);
-    const fL = new THREE.Mesh(new THREE.BoxGeometry(0.16, 2.52, 0.18), frameMat);
-    fL.position.set(-0.82, 1.26, 0.05);
-    const fR = new THREE.Mesh(new THREE.BoxGeometry(0.16, 2.52, 0.18), frameMat);
-    fR.position.set(0.82, 1.26, 0.05);
-    group.add(fTop, fL, fR);
-
-    // Door Leaf
-    const door = new THREE.Mesh(new THREE.BoxGeometry(1.48, 2.4, 0.1), unlocked ? woodMat : lockedWoodMat);
-    door.position.set(0, 1.2, 0.02);
-    door.userData = { interact: 'door', label, href, unlocked };
-    group.add(door);
-    interactables.push(door);
-
-    // Handle
-    const knob = new THREE.Mesh(
-      new THREE.SphereGeometry(0.065, 12, 12),
-      new THREE.MeshStandardMaterial({ color: unlocked ? 0xd6c67d : 0x6b6248, metalness: 0.75, roughness: 0.28 })
-    );
-    knob.position.set(0.54, 1.08, 0.11);
-    knob.userData = { interact: 'door', label, href, unlocked };
-    group.add(knob);
-    interactables.push(knob);
-
-    // Sign above door
-    const sign = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.65, 0.52),
-      new THREE.MeshBasicMaterial({ map: makeDoorSignTexture(label, sublabel, unlocked) })
-    );
-    sign.position.set(0, 2.86, 0.08);
-    group.add(sign);
-
-    scene.add(group);
-  }
-
-  // ROOM 01 — Straight ahead on the north wall
-  createLobbyDoor({
-    x: 3 * TILE_SIZE,
-    z: 0.5 * TILE_SIZE,
-    rotY: 0,
-    label: 'ROOM 01',
-    sublabel: 'THE ENCLOSURE',
-    href: 'room1.html',
-    unlocked: true
-  });
-
-  // ROOM 02 — West wall (locked placeholder until you add room2.html)
-  createLobbyDoor({
-    x: 0.5 * TILE_SIZE,
-    z: 2.5 * TILE_SIZE,
-    rotY: Math.PI / 2,
-    label: 'ROOM 02',
-    sublabel: 'LOCKED',
-    href: 'room2.html',
-    unlocked: false
-  });
-
-  // ROOM 03 — East wall (locked placeholder until you add room3.html)
-  createLobbyDoor({
-    x: 5.5 * TILE_SIZE,
-    z: 2.5 * TILE_SIZE,
-    rotY: -Math.PI / 2,
-    label: 'ROOM 03',
-    sublabel: 'LOCKED',
-    href: 'room3.html',
-    unlocked: false
-  });
-
-  // ---------------------------------------------------------------------------
-  // Collision
+  // Collision Detection
   // ---------------------------------------------------------------------------
   function isWallAt(x, z) {
     const gx = Math.round(x / TILE_SIZE);
@@ -687,59 +592,13 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Raycast Door Interaction
-  // ---------------------------------------------------------------------------
-  const raycaster = new THREE.Raycaster();
-  const centerVec = new THREE.Vector2(0, 0);
-  const promptEl = document.getElementById('prompt');
-  const crosshair = document.getElementById('crosshair');
-  const fadeEl = document.getElementById('fade');
-
-  function getTargetDoor(screenX = null, screenY = null) {
-    const vec = screenX !== null
-      ? new THREE.Vector2((screenX / window.innerWidth) * 2 - 1, -(screenY / window.innerHeight) * 2 + 1)
-      : centerVec;
-    raycaster.setFromCamera(vec, camera);
-    const hits = raycaster.intersectObjects(interactables, false);
-    if (hits.length > 0 && hits[0].distance < 3.8) {
-      return hits[0].object.userData;
-    }
-    return null;
-  }
-
-  function enterDoor(data) {
-    if (!data || transitioning) return;
-    if (!data.unlocked) {
-      promptEl.textContent = `${data.label} IS SEALED.`;
-      promptEl.classList.add('visible');
-      return;
-    }
-    transitioning = true;
-    playDoorCreak();
-    fadeEl.classList.add('active');
-    setTimeout(() => {
-      window.location.href = data.href;
-    }, 520);
-  }
-
-  window.addEventListener('mousedown', () => {
-    if (!isPlaying || touchEnabled || document.pointerLockElement !== canvas) return;
-    enterDoor(getTargetDoor());
-  });
-
-  window.addEventListener('touchstart', (e) => {
-    if (!isPlaying || !touchEnabled) return;
-    if (e.target.closest('#dpad, .action-btn, .hud-btn')) return;
-    const t = e.changedTouches[0];
-    enterDoor(getTargetDoor(t.clientX, t.clientY));
-  }, { passive: true });
-
-  // ---------------------------------------------------------------------------
-  // Input: PC & Mobile
+  // Input: PC (WASD + Mouse Pointer Lock) & Mobile (Sliding D-pad + Look Zone)
   // ---------------------------------------------------------------------------
   const keys = { up: false, down: false, left: false, right: false, sprint: false };
   const touchMove = { up: false, down: false, left: false, right: false };
   let touchSprint = false;
+  let yaw = 0;
+  let pitch = 0;
 
   window.addEventListener('keydown', (e) => {
     if (e.code === 'KeyW' || e.code === 'ArrowUp') keys.up = true;
@@ -757,14 +616,17 @@
     if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') keys.sprint = false;
   });
 
+  // Pointer Lock Look (PC)
   document.addEventListener('mousemove', (e) => {
     if (document.pointerLockElement !== canvas) return;
-    yaw -= e.movementX * 0.0022;
-    pitch = Math.max(-Math.PI / 2.2, Math.min(Math.PI / 2.2, pitch - e.movementY * 0.0022));
+    const sens = 0.0022;
+    yaw -= e.movementX * sens;
+    pitch = Math.max(-Math.PI / 2.2, Math.min(Math.PI / 2.2, pitch - e.movementY * sens));
   });
 
   const overlay = document.getElementById('overlay');
   const enterBtn = document.getElementById('enter-btn');
+  const crosshair = document.getElementById('crosshair');
   const touchControls = document.getElementById('touch-controls');
   const touchToggle = document.getElementById('touch-toggle');
   const muteBtn = document.getElementById('mute-btn');
@@ -787,7 +649,7 @@
   });
 
   document.addEventListener('pointerlockchange', () => {
-    if (!touchEnabled && document.pointerLockElement !== canvas && isPlaying && !transitioning) {
+    if (!touchEnabled && document.pointerLockElement !== canvas && isPlaying) {
       isPlaying = false;
       overlay.style.display = 'flex';
       crosshair.style.display = 'none';
@@ -811,6 +673,7 @@
     }
   });
 
+  // Sliding D-pad (supports diagonals seamlessly)
   const dpad = document.getElementById('dpad');
   const dpadBtns = {
     up: dpad.querySelector('[data-dir="up"]'),
@@ -830,10 +693,12 @@
     const dx = clientX - (rect.left + rect.width / 2);
     const dy = clientY - (rect.top + rect.height / 2);
     const deadzone = 14;
+
     touchMove.up = dy < -deadzone;
     touchMove.down = dy > deadzone;
     touchMove.left = dx < -deadzone;
     touchMove.right = dx > deadzone;
+
     dpadBtns.up.classList.toggle('active', touchMove.up);
     dpadBtns.down.classList.toggle('active', touchMove.down);
     dpadBtns.left.classList.toggle('active', touchMove.left);
@@ -851,27 +716,38 @@
   dpad.addEventListener('touchmove', (e) => {
     e.preventDefault();
     for (const t of e.changedTouches) {
-      if (t.identifier === dpadTouchId) { updateDpadFromPoint(t.clientX, t.clientY); break; }
+      if (t.identifier === dpadTouchId) {
+        updateDpadFromPoint(t.clientX, t.clientY);
+        break;
+      }
     }
   }, { passive: false });
 
   function endDpadTouch(e) {
     for (const t of e.changedTouches) {
-      if (t.identifier === dpadTouchId) { dpadTouchId = null; clearDpad(); break; }
+      if (t.identifier === dpadTouchId) {
+        dpadTouchId = null;
+        clearDpad();
+        break;
+      }
     }
   }
   dpad.addEventListener('touchend', endDpadTouch);
   dpad.addEventListener('touchcancel', endDpadTouch);
 
+  // Right-side touch-drag look zone
   const lookZone = document.getElementById('look-zone');
-  let lookTouchId = null, lastLookX = 0, lastLookY = 0;
+  let lookTouchId = null;
+  let lastLookX = 0;
+  let lastLookY = 0;
 
   lookZone.addEventListener('touchstart', (e) => {
     e.preventDefault();
     if (lookTouchId !== null) return;
     const t = e.changedTouches[0];
     lookTouchId = t.identifier;
-    lastLookX = t.clientX; lastLookY = t.clientY;
+    lastLookX = t.clientX;
+    lastLookY = t.clientY;
   }, { passive: false });
 
   lookZone.addEventListener('touchmove', (e) => {
@@ -880,9 +756,11 @@
       if (t.identifier === lookTouchId) {
         const dx = t.clientX - lastLookX;
         const dy = t.clientY - lastLookY;
-        lastLookX = t.clientX; lastLookY = t.clientY;
-        yaw -= dx * 0.0045;
-        pitch = Math.max(-Math.PI / 2.2, Math.min(Math.PI / 2.2, pitch - dy * 0.0045));
+        lastLookX = t.clientX;
+        lastLookY = t.clientY;
+        const sens = 0.0045;
+        yaw -= dx * sens;
+        pitch = Math.max(-Math.PI / 2.2, Math.min(Math.PI / 2.2, pitch - dy * sens));
         break;
       }
     }
@@ -890,18 +768,23 @@
 
   function endLookTouch(e) {
     for (const t of e.changedTouches) {
-      if (t.identifier === lookTouchId) { lookTouchId = null; break; }
+      if (t.identifier === lookTouchId) {
+        lookTouchId = null;
+        break;
+      }
     }
   }
   lookZone.addEventListener('touchend', endLookTouch);
   lookZone.addEventListener('touchcancel', endLookTouch);
 
+  // Sprint toggle (Mobile)
   sprintBtn.addEventListener('touchstart', (e) => {
     e.preventDefault();
     touchSprint = !touchSprint;
     sprintBtn.classList.toggle('active', touchSprint);
   }, { passive: false });
 
+  // Resize handler
   window.addEventListener('resize', () => {
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
@@ -909,7 +792,7 @@
   });
 
   // ---------------------------------------------------------------------------
-  // Loop
+  // Main Loop
   // ---------------------------------------------------------------------------
   let lastTime = performance.now();
   let bobTimer = 0;
@@ -920,6 +803,7 @@
     const dt = Math.min((now - lastTime) / 1000, 0.05);
     lastTime = now;
 
+    // Flickering fluorescents
     const tSec = now * 0.001;
     for (const l of lights) {
       if (l.flicker) {
@@ -930,26 +814,31 @@
       }
     }
 
-    if (isPlaying && !transitioning) {
+    if (isPlaying) {
       const forward = (keys.up || touchMove.up ? 1 : 0) - (keys.down || touchMove.down ? 1 : 0);
       const strafe = (keys.right || touchMove.right ? 1 : 0) - (keys.left || touchMove.left ? 1 : 0);
       const sprinting = keys.sprint || touchSprint;
       const speed = sprinting ? SPRINT_SPEED : WALK_SPEED;
 
+      let vx = 0;
+      let vz = 0;
       if (forward !== 0 || strafe !== 0) {
         const len = Math.hypot(forward, strafe);
         const nf = forward / len;
         const ns = strafe / len;
         const sinY = Math.sin(yaw);
         const cosY = Math.cos(yaw);
-        const vx = (-sinY * nf + cosY * ns) * speed * dt;
-        const vz = (-cosY * nf - sinY * ns) * speed * dt;
 
+        vx = (-sinY * nf + cosY * ns) * speed * dt;
+        vz = (-cosY * nf - sinY * ns) * speed * dt;
+
+        // Sliding collision
         const nx = camera.position.x + vx;
         const nz = camera.position.z + vz;
         if (canMoveTo(nx, camera.position.z)) camera.position.x = nx;
         if (canMoveTo(camera.position.x, nz)) camera.position.z = nz;
 
+        // Head-bob & footsteps
         bobTimer += dt * (sprinting ? 12.5 : 8.5);
         const stepSin = Math.sin(bobTimer);
         if (stepSin < -0.7 && lastStepSin >= -0.7) {
@@ -963,15 +852,6 @@
 
       camera.rotation.y = yaw;
       camera.rotation.x = pitch;
-
-      const target = getTargetDoor();
-      crosshair.classList.toggle('interactive', !!target);
-      if (target) {
-        promptEl.textContent = target.unlocked ? `CLICK/TAP TO ENTER ${target.label}` : `${target.label} — LOCKED`;
-        promptEl.classList.add('visible');
-      } else {
-        promptEl.classList.remove('visible');
-      }
     }
 
     renderer.render(scene, camera);
