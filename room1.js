@@ -723,14 +723,14 @@ window.initRoom1 = function (ctx) {
       return true;
     },
     handleTransition(camera, isCrouching) {
-      if (camera.position.x > 65) {
+      if (camera.position.x > 65 && camera.position.x < 120) {
         playerTunnelZ = camera.position.z;
       }
       if (camera.position.x < 40 && hatchOpen && isCrouching &&
           Math.abs(camera.position.x - HATCH_WORLD_X) < 0.62 && camera.position.z > 21.82) {
         camera.position.x = TUNNEL_ORIGIN_X;
         camera.position.z = TUNNEL_ORIGIN_Z + 0.35;
-      } else if (camera.position.x > 65 && !trapDoorClosed && camera.position.z < 21.85) {
+      } else if (camera.position.x > 65 && camera.position.x < 120 && !trapDoorClosed && camera.position.z < 21.85) {
         camera.position.x = HATCH_WORLD_X;
         camera.position.z = 21.45;
         // Player just popped out into the yellow maze: snap creature into its final 0.25s slip through Door 2!
@@ -741,7 +741,7 @@ window.initRoom1 = function (ctx) {
           if (typeof onCreatureDash === 'function') onCreatureDash();
         }
       }
-      if (camera.position.x > 65) {
+      if (camera.position.x > 65 && camera.position.x < 120) {
         const dist = Math.hypot(camera.position.x - RITUAL_CX, camera.position.z - RITUAL_CZ);
         if (dist < OUTER_FENCE_R - 0.35 && dist > INNER_FENCE_R) {
           playerInsideRing = true;
