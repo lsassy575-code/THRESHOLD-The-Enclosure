@@ -1,7 +1,7 @@
 // room2.js — Seamless Room 02 module ("The Hall of Dead Ends")
 // Door 2 mounted flush against the SOUTH face of pillar (row 2, col 6 -> x=24, z=8, front face z=10)
 window.initRoom2 = function (ctx) {
-  const { scene, makeWoodTexture, playCreak } = ctx;
+  const { scene, makeWoodTexture, playCreak, onExitRoom2 } = ctx;
 
   // Door 2 flush against the SOUTH face of pillar (row 2, col 6 -> x=24, z=8, front face z=10)
   // Visible straight ahead when looking out of Room 1's exit portal!
@@ -18,6 +18,7 @@ window.initRoom2 = function (ctx) {
   let door2Open = false;
   let door2Angle = 0;
   let door2TargetAngle = 0;
+  let pendingExitTeleport = false;
 
   let messageText = '';
   let messageTimer = 0;
@@ -113,7 +114,6 @@ window.initRoom2 = function (ctx) {
     const wallX = isLeft ? ROOM2_CX - HALL_W / 2 : ROOM2_CX + HALL_W / 2;
     const isReal = i === REAL_DOOR_INDEX;
 
-    // Backing behind each door: dark open void for real door, solid brick for dead ends
     const backing = new THREE.Mesh(
       new THREE.PlaneGeometry(1.26, 2.22),
       isReal ? new THREE.MeshBasicMaterial({ color: 0x050504 }) : brickMat
@@ -174,7 +174,7 @@ window.initRoom2 = function (ctx) {
       toe.position.set(Math.sin(a) * 0.12, 0.001, -Math.cos(a) * 0.13);
       g.add(toe);
     });
-    g.position.set(x, 0.015, z);
+    g.position.set(x, 0.02, z);
     g.rotation.y = rotY;
     return g;
   }
@@ -220,6 +220,14 @@ window.initRoom2 = function (ctx) {
       return true;
     },
     handleTransition(camera) {
+      if (pendingExitTeleport) {
+        pendingExitTeleport = false;
+        camera.position.x = DOOR2_WORLD_X;
+        camera.position.z = DOOR2_WORLD_Z + 1.35;
+        if (typeof onExitRoom2 === 'function') onExitRoom2(camera);
+        return;
+      }
+
       if (camera.position.x < 40 && door2Open &&
           Math.abs(camera.position.x - DOOR2_WORLD_X) < 0.72 &&
           camera.position.z > DOOR2_WORLD_Z - 0.4 && camera.position.z < DOOR2_WORLD_Z + 0.9) {
@@ -244,6 +252,7 @@ window.initRoom2 = function (ctx) {
         messageTimer = 1.5;
         door2Open = true;
         door2TargetAngle = -Math.PI * 0.68;
+        pendingExitTeleport = true;
         return;
       }
       const d = hallDoors.find(item => item.id === type);
