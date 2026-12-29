@@ -326,6 +326,8 @@
   camera.rotation.order = 'YXZ';
   camera.position.set(5 * TILE_SIZE, STAND_HEIGHT, 5 * TILE_SIZE);
   let yaw = Math.PI, pitch = -0.12;
+camera.rotation.y = yaw;
+camera.rotation.x = pitch;
 
   scene.add(new THREE.AmbientLight(0xd9c982, 0.52));
 
