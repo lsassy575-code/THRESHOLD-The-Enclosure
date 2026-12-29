@@ -526,4 +526,362 @@
     polygonOffset: true,
     polygonOffsetFactor: -2
   });
-  const chalkGeo = new THREE.PlaneGeometry(0.14, 0.14
+  const chalkGeo = new THREE.PlaneGeometry(0.14, 0.14);
+  const chalkMarks = [];
+  let lastChalkPos = new THREE.Vector3();
+
+  function stampChalk(sx = null, sy = null) {
+    const v = sx !== null
+      ? new THREE.Vector2((sx / window.innerWidth) * 2 - 1, -(sy / window.innerHeight) * 2 + 1)
+      : centerVec;
+    raycaster.setFromCamera(v, camera);
+    const hits = raycaster.intersectObjects(drawableSurfaces, false);
+    if (hits.length === 0 || hits[0].distance > CHALK_MAX_DIST) return;
+    const hit = hits[0];
+    if (chalkMarks.length > 0 && hit.point.distanceTo(lastChalkPos) < 0.035) return;
+
+    const normal = hit.face.normal.clone().transformDirection(hit.object.matrixWorld);
+    const pos = hit.point.clone().addScaledVector(normal, 0.012);
+    const m = new THREE.Mesh(chalkGeo, chalkMat);
+    m.position.copy(pos);
+    m.lookAt(pos.clone().add(normal));
+    m.rotation.z = Math.random() * Math.PI * 2;
+    scene.add(m);
+    chalkMarks.push(m);
+    if (chalkMarks.length > CHALK_MAX_MARKS) {
+      const old = chalkMarks.shift();
+      scene.remove(old);
+    }
+    lastChalkPos.copy(hit.point);
+    playChalkScrape();
+  }
+
+  // Initialize Room 4 (Overseer Floor — x > 250)
+  const room4 = window.initRoom4 ? window.initRoom4({
+    scene,
+    makeWoodTexture,
+    playCreak,
+    playSlamTrap,
+    get audioCtx() { return audioCtx; },
+    isMuted: () => isMuted,
+    onDropBackToRoom1: (cam) => { if (room1 && room1.dropIntoInnerPen) room1.dropIntoInnerPen(cam); },
+    onLowerSheep: () => { if (room1 && room1.overseerLowerSheep) room1.overseerLowerSheep(); },
+    onRetractRope: () => { if (room1 && room1.overseerRetractRope) room1.overseerRetractRope(); },
+    onSealHatch: () => { if (room1 && room1.overseerSealHatch) room1.overseerSealHatch(); },
+    onReleaseSubject: () => { if (room1 && room1.overseerRelease) room1.overseerRelease(); },
+    onContainSubject: () => { if (room1 && room1.overseerContain) room1.overseerContain(); }
+  }) : null;
+
+  // Initialize Room 2 before Room 1 so Room 1 can trigger creature footprints
+  const room2 = window.initRoom2 ? window.initRoom2({
+    scene,
+    makeWoodTexture,
+    playCreak,
+    playSlamTrap,
+    get audioCtx() { return audioCtx; },
+    isMuted: () => isMuted
+  }) : null;
+
+  // Initialize Room 3 (12 doors, 1 real entrance -> crouch tunnel -> drops into Room 1's inner ring)
+  const room3 = window.initRoom3 ? window.initRoom3({
+    scene,
+    makeWoodTexture,
+    playCreak,
+    get audioCtx() { return audioCtx; },
+    isMuted: () => isMuted,
+    onDropIntoRoom1: (cam) => { if (room1 && room1.dropIntoInnerPen) room1.dropIntoInnerPen(cam); }
+  }) : null;
+
+  // Initialize seamless Room 1 right inside the same 3D scene
+  const room1 = window.initRoom1({
+    scene,
+    makeWoodTexture,
+    playCreak,
+    playSlamTrap,
+    playRadioChatter,
+    get audioCtx() { return audioCtx; },
+    isMuted: () => isMuted,
+    onCreatureDash: () => { if (room2 && room2.revealFootprints) room2.revealFootprints(); },
+    onEscapeToRoom4: (cam) => { if (room4 && room4.enter) room4.enter(cam); },
+    onFliesEnterTunnel: () => { if (room3 && room3.armTunnelFlies) room3.armTunnelFlies(); }
+  });
+
+  function isWallAtMaze(x, z) {
+    if (room1.isHatchOpenAndCrouchedAtDoor(x, z, isCrouching)) return false;
+    if (room2 && room2.isDoorOpenAt && room2.isDoorOpenAt(x, z)) return false;
+    if (room3 && room3.isDoorOpenAt && room3.isDoorOpenAt(x, z)) return false;
+    const gx = Math.round(x / TILE_SIZE), gz = Math.round(z / TILE_SIZE);
+    if (gz < 0 || gz >= MAP.length || gx < 0 || gx >= MAP[0].length) return true;
+    return MAP[gz][gx] === 1;
+  }
+
+  function canMoveTo(x, z) {
+    if (room4 && x > 250) return room4.checkRoomCollision(x, z, PLAYER_RADIUS, isCrouching);
+    if (room3 && x > 180) return room3.checkRoomCollision(x, z, PLAYER_RADIUS, isCrouching);
+    if (room2 && x > 120) return room2.checkRoomCollision(x, z, PLAYER_RADIUS, isCrouching);
+    if (x > 65) return room1.checkRoomCollision(x, z, PLAYER_RADIUS, isCrouching);
+    return !isWallAtMaze(x - PLAYER_RADIUS, z - PLAYER_RADIUS) &&
+           !isWallAtMaze(x + PLAYER_RADIUS, z - PLAYER_RADIUS) &&
+           !isWallAtMaze(x - PLAYER_RADIUS, z + PLAYER_RADIUS) &&
+           !isWallAtMaze(x + PLAYER_RADIUS, z + PLAYER_RADIUS);
+  }
+
+  const raycaster = new THREE.Raycaster();
+  const centerVec = new THREE.Vector2(0, 0);
+  const promptEl = document.getElementById('prompt');
+  const crosshair = document.getElementById('crosshair');
+
+  function getAllInteractables() {
+    let list = room1.interactables;
+    if (room2) list = list.concat(room2.interactables);
+    if (room3) list = list.concat(room3.interactables);
+    if (room4 && room4.interactables) list = list.concat(room4.interactables);
+    return list;
+  }
+
+  function getTargetInteractable(sx = null, sy = null) {
+    const v = sx !== null ? new THREE.Vector2((sx / window.innerWidth) * 2 - 1, -(sy / window.innerHeight) * 2 + 1) : centerVec;
+    raycaster.setFromCamera(v, camera);
+    const hits = raycaster.intersectObjects(getAllInteractables(), false);
+    if (hits.length === 0 || hits[0].distance >= 3.4) return null;
+    return { type: hits[0].object.userData.interact, source: hits[0].object.userData.room || 'room1' };
+  }
+
+  function triggerRoomInteract(hit) {
+    if (hit.source === 'room4' && room4) room4.triggerInteract(hit.type);
+    else if (hit.source === 'room3' && room3) room3.triggerInteract(hit.type);
+    else if (hit.source === 'room2' && room2) room2.triggerInteract(hit.type);
+    else room1.triggerInteract(hit.type);
+  }
+
+  window.addEventListener('mousedown', (e) => {
+    if (e.button !== 0 || !isPlaying || touchEnabled || document.pointerLockElement !== canvas) return;
+    mouseDown = true;
+    const hit = getTargetInteractable();
+    if (hit) triggerRoomInteract(hit);
+    else stampChalk();
+  });
+  window.addEventListener('mouseup', () => { mouseDown = false; });
+
+  window.addEventListener('touchstart', (e) => {
+    if (!isPlaying || !touchEnabled || e.target.closest('#dpad, .action-btn, .hud-btn')) return;
+    const touch = e.changedTouches[0];
+    if (chalkMode) {
+      stampChalk(touch.clientX, touch.clientY);
+      return;
+    }
+    const hit = getTargetInteractable(touch.clientX, touch.clientY);
+    if (hit) triggerRoomInteract(hit);
+  }, { passive: true });
+
+  const keys = { up: false, down: false, left: false, right: false, sprint: false };
+  const touchMove = { up: false, down: false, left: false, right: false };
+  let touchSprint = false;
+  const crouchBtn = document.getElementById('crouch-btn');
+  const chalkBtn = document.getElementById('chalk-btn');
+  function toggleCrouch() { isCrouching = !isCrouching; crouchBtn.classList.toggle('active', isCrouching); }
+  function toggleChalk() {
+    chalkMode = !chalkMode;
+    chalkBtn.classList.toggle('active', chalkMode);
+    crosshair.classList.toggle('chalk', chalkMode);
+  }
+
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'KeyW' || e.code === 'ArrowUp') keys.up = true;
+    if (e.code === 'KeyS' || e.code === 'ArrowDown') keys.down = true;
+    if (e.code === 'KeyA' || e.code === 'ArrowLeft') keys.left = true;
+    if (e.code === 'KeyD' || e.code === 'ArrowRight') keys.right = true;
+    if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') keys.sprint = true;
+    if (e.code === 'KeyC' && !e.repeat) toggleCrouch();
+  });
+  window.addEventListener('keyup', (e) => {
+    if (e.code === 'KeyW' || e.code === 'ArrowUp') keys.up = false;
+    if (e.code === 'KeyS' || e.code === 'ArrowDown') keys.down = false;
+    if (e.code === 'KeyA' || e.code === 'ArrowLeft') keys.left = false;
+    if (e.code === 'KeyD' || e.code === 'ArrowRight') keys.right = false;
+    if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') keys.sprint = false;
+  });
+  document.addEventListener('mousemove', (e) => {
+    if (document.pointerLockElement !== canvas) return;
+    yaw -= e.movementX * 0.0022;
+    pitch = Math.max(-Math.PI / 2.2, Math.min(Math.PI / 2.2, pitch - e.movementY * 0.0022));
+    if (mouseDown && isPlaying) stampChalk();
+  });
+
+  const overlay = document.getElementById('overlay'), enterBtn = document.getElementById('enter-btn');
+  const touchControls = document.getElementById('touch-controls'), touchToggle = document.getElementById('touch-toggle');
+  const muteBtn = document.getElementById('mute-btn'), sprintBtn = document.getElementById('sprint-btn');
+  function updateTouchUI() { touchControls.classList.toggle('visible', touchEnabled && isPlaying); touchToggle.classList.toggle('active', touchEnabled); }
+
+  enterBtn.addEventListener('click', () => {
+    initAudio(); isPlaying = true; overlay.style.display = 'none'; crosshair.style.display = 'block';
+    updateTouchUI(); if (!touchEnabled && canvas.requestPointerLock) canvas.requestPointerLock();
+  });
+  document.addEventListener('pointerlockchange', () => {
+    if (!touchEnabled && document.pointerLockElement !== canvas && isPlaying) {
+      isPlaying = false; mouseDown = false; overlay.style.display = 'flex'; crosshair.style.display = 'none';
+      enterBtn.textContent = 'RESUME'; updateTouchUI();
+    }
+  });
+  touchToggle.addEventListener('click', (e) => { e.stopPropagation(); touchEnabled = !touchEnabled; updateTouchUI(); });
+  muteBtn.addEventListener('click', (e) => {
+    e.stopPropagation(); isMuted = !isMuted; muteBtn.textContent = isMuted ? 'SFX: OFF' : 'SFX: ON';
+    if (humGain && audioCtx) humGain.gain.setTargetAtTime(isMuted ? 0 : 0.045, audioCtx.currentTime, 0.05);
+  });
+
+  const dpad = document.getElementById('dpad');
+  const dpadBtns = { up: dpad.querySelector('[data-dir="up"]'), down: dpad.querySelector('[data-dir="down"]'), left: dpad.querySelector('[data-dir="left"]'), right: dpad.querySelector('[data-dir="right"]') };
+  let dpadTouchId = null;
+  function clearDpad() { touchMove.up = touchMove.down = touchMove.left = touchMove.right = false; Object.values(dpadBtns).forEach(b => b.classList.remove('active')); }
+  function updateDpad(cx, cy) {
+    const r = dpad.getBoundingClientRect(), dx = cx - (r.left + r.width / 2), dy = cy - (r.top + r.height / 2), dz = 14;
+    touchMove.up = dy < -dz; touchMove.down = dy > dz; touchMove.left = dx < -dz; touchMove.right = dx > dz;
+    dpadBtns.up.classList.toggle('active', touchMove.up); dpadBtns.down.classList.toggle('active', touchMove.down);
+    dpadBtns.left.classList.toggle('active', touchMove.left); dpadBtns.right.classList.toggle('active', touchMove.right);
+  }
+  dpad.addEventListener('touchstart', (e) => { e.preventDefault(); if (dpadTouchId !== null) return; dpadTouchId = e.changedTouches[0].identifier; updateDpad(e.changedTouches[0].clientX, e.changedTouches[0].clientY); }, { passive: false });
+  dpad.addEventListener('touchmove', (e) => { e.preventDefault(); for (const t of e.changedTouches) if (t.identifier === dpadTouchId) { updateDpad(t.clientX, t.clientY); break; } }, { passive: false });
+  dpad.addEventListener('touchend', (e) => { for (const t of e.changedTouches) if (t.identifier === dpadTouchId) { dpadTouchId = null; clearDpad(); break; } });
+  dpad.addEventListener('touchcancel', (e) => { for (const t of e.changedTouches) if (t.identifier === dpadTouchId) { dpadTouchId = null; clearDpad(); break; } });
+
+  const lookZone = document.getElementById('look-zone');
+  let lookId = null, lx = 0, ly = 0;
+  lookZone.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    if (lookId !== null) return;
+    const t = e.changedTouches[0];
+    lookId = t.identifier; lx = t.clientX; ly = t.clientY;
+    if (chalkMode) stampChalk(t.clientX, t.clientY);
+  }, { passive: false });
+  lookZone.addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    for (const t of e.changedTouches) if (t.identifier === lookId) {
+      if (chalkMode) {
+        stampChalk(t.clientX, t.clientY);
+      } else {
+        yaw -= (t.clientX - lx) * 0.0045;
+        pitch = Math.max(-Math.PI / 2.2, Math.min(Math.PI / 2.2, pitch - (t.clientY - ly) * 0.0045));
+      }
+      lx = t.clientX; ly = t.clientY;
+      break;
+    }
+  }, { passive: false });
+  lookZone.addEventListener('touchend', (e) => { for (const t of e.changedTouches) if (t.identifier === lookId) { lookId = null; break; } });
+  lookZone.addEventListener('touchcancel', (e) => { for (const t of e.changedTouches) if (t.identifier === lookId) { lookId = null; break; } });
+
+  sprintBtn.addEventListener('touchstart', (e) => { e.preventDefault(); touchSprint = !touchSprint; sprintBtn.classList.toggle('active', touchSprint); }, { passive: false });
+  crouchBtn.addEventListener('touchstart', (e) => { e.preventDefault(); toggleCrouch(); }, { passive: false });
+  chalkBtn.addEventListener('touchstart', (e) => { e.preventDefault(); toggleChalk(); }, { passive: false });
+  window.addEventListener('resize', () => { camera.aspect = window.innerWidth / window.innerHeight; camera.updateProjectionMatrix(); renderer.setSize(window.innerWidth, window.innerHeight); });
+
+  let lastTime = performance.now(), bobTimer = 0, lastStepSin = 0, currentHeight = STAND_HEIGHT;
+  let prevAvatarX = camera.position.x, prevAvatarZ = camera.position.z;
+  let avatarStride = 0;
+
+  function animate(now) {
+    requestAnimationFrame(animate);
+    const dt = Math.min((now - lastTime) / 1000, 0.05); lastTime = now;
+    const tSec = now * 0.001;
+    for (const l of lights) {
+      if (l.flicker) {
+        const wave = Math.sin(tSec * 24 + l.seed) * Math.sin(tSec * 7.3 + l.seed);
+        const dim = wave > 0.65 ? 0.25 : 1.0;
+        l.light.intensity = l.baseIntensity * dim;
+        l.panelMat.color.setHex(dim < 1 ? 0x6b6548 : 0xf7f1c6);
+      }
+    }
+
+    room1.update(dt, tSec, buzzGain);
+    if (room2 && room2.update) room2.update(dt, tSec);
+    if (room3 && room3.update) room3.update(dt, tSec);
+    if (room4 && room4.update) room4.update(dt, tSec);
+
+    if (isPlaying) {
+      room1.handleTransition(camera, isCrouching);
+      if (room2 && room2.handleTransition) room2.handleTransition(camera, isCrouching);
+      if (room3 && room3.handleTransition) room3.handleTransition(camera, isCrouching);
+      if (room4 && room4.handleTransition) room4.handleTransition(camera, isCrouching);
+
+      const climbingOrFalling = !!(room1.isClimbing && room1.isClimbing());
+      const forward = (keys.up || touchMove.up ? 1 : 0) - (keys.down || touchMove.down ? 1 : 0);
+      const strafe = (keys.right || touchMove.right ? 1 : 0) - (keys.left || touchMove.left ? 1 : 0);
+      const sprinting = !isCrouching && (keys.sprint || touchSprint);
+      const speed = isCrouching ? CROUCH_SPEED : (sprinting ? SPRINT_SPEED : WALK_SPEED);
+      const inRoom1Tunnel = camera.position.x > 65 && camera.position.x < 120 && camera.position.z < 28.9;
+      const inRoom3Tunnel = !!(room3 && room3.isInTunnel && room3.isInTunnel(camera.position.x, camera.position.z));
+      const forceCrouch = inRoom1Tunnel || inRoom3Tunnel;
+      currentHeight += ((forceCrouch ? CROUCH_HEIGHT : (isCrouching ? CROUCH_HEIGHT : STAND_HEIGHT)) - currentHeight) * Math.min(1, dt * 10);
+
+      if (!climbingOrFalling && (forward !== 0 || strafe !== 0)) {
+        const len = Math.hypot(forward, strafe), nf = forward / len, ns = strafe / len;
+        const sinY = Math.sin(yaw), cosY = Math.cos(yaw);
+        const vx = (-sinY * nf + cosY * ns) * speed * dt, vz = (-cosY * nf - sinY * ns) * speed * dt;
+        if (canMoveTo(camera.position.x + vx, camera.position.z)) camera.position.x += vx;
+        if (canMoveTo(camera.position.x, camera.position.z + vz)) camera.position.z += vz;
+        bobTimer += dt * (isCrouching ? 6 : (sprinting ? 12.5 : 8.5));
+        const stepSin = Math.sin(bobTimer);
+        if (stepSin < -0.7 && lastStepSin >= -0.7) playFootstep(sprinting);
+        lastStepSin = stepSin;
+        camera.position.y = currentHeight + Math.abs(stepSin) * (isCrouching ? 0.025 : 0.055);
+      } else if (!climbingOrFalling) {
+        camera.position.y += (currentHeight - camera.position.y) * Math.min(1, dt * 8);
+      }
+      camera.rotation.y = yaw; camera.rotation.x = pitch;
+
+      const hit = getTargetInteractable();
+      crosshair.classList.toggle('interactive', !!hit);
+      let msg = '';
+      if (hit && hit.source === 'room4' && room4) msg = room4.getPrompt(hit.type);
+      else if (hit && hit.source === 'room3' && room3) msg = room3.getPrompt(hit.type);
+      else if (hit && hit.source === 'room2' && room2) msg = room2.getPrompt(hit.type);
+      else msg = room1.getPrompt(hit ? hit.type : null);
+      if (msg) { promptEl.textContent = msg; promptEl.classList.add('visible'); }
+      else { promptEl.classList.remove('visible'); }
+    }
+
+    // Measure actual displacement so the little dude only steps when you truly move
+    const movedDist = Math.hypot(camera.position.x - prevAvatarX, camera.position.z - prevAvatarZ);
+    prevAvatarX = camera.position.x;
+    prevAvatarZ = camera.position.z;
+    const isActuallyMoving = isPlaying && movedDist > 0.002;
+    const actualSpeed = dt > 0 ? movedDist / dt : 0;
+
+    if (isActuallyMoving) {
+      avatarStride += movedDist * 3.1;
+    }
+
+    const swingAmp = isActuallyMoving ? Math.min(0.7, actualSpeed * 0.12) : 0;
+    const targetLegL = Math.sin(avatarStride) * swingAmp;
+    const targetLegR = -Math.sin(avatarStride) * swingAmp;
+
+    playerAvatar.group.position.set(camera.position.x, 0, camera.position.z);
+    playerAvatar.group.rotation.y = yaw;
+    const heightScale = Math.max(0.55, currentHeight / STAND_HEIGHT);
+    playerAvatar.group.scale.set(1, heightScale, 1);
+
+    const smooth = Math.min(1, dt * 14);
+    playerAvatar.legLPivot.rotation.x += (targetLegL - playerAvatar.legLPivot.rotation.x) * smooth;
+    playerAvatar.legRPivot.rotation.x += (targetLegR - playerAvatar.legRPivot.rotation.x) * smooth;
+    playerAvatar.armLPivot.rotation.x += (targetLegR * 0.85 - playerAvatar.armLPivot.rotation.x) * smooth;
+    playerAvatar.armRPivot.rotation.x += (targetLegL * 0.35 - playerAvatar.armRPivot.rotation.x) * smooth;
+    playerAvatar.upperBody.position.y = isActuallyMoving ? Math.abs(Math.sin(avatarStride)) * 0.045 : 0;
+
+    playerAvatar.cyclotron.rotation.z = tSec * (isActuallyMoving ? 3.5 : 1.8);
+    playerAvatar.warnMat.color.setHex(Math.sin(tSec * 6) > 0 ? 0xffa62b : 0x5c3605);
+
+    // Show yourself inside live portals, then hide before main first-person render
+    playerAvatar.group.visible = isPlaying;
+    room1.renderPortal(renderer);
+    if (room2 && room2.renderPortal) room2.renderPortal(renderer, camera);
+    if (room3 && room3.renderPortal) room3.renderPortal(renderer);
+    if (room4 && room4.renderPortal) room4.renderPortal(renderer);
+    playerAvatar.group.visible = false;
+
+    renderer.render(scene, camera);
+  }
+  updateTouchUI();
+  requestAnimationFrame(animate);
+})();
+</script>
+</body>
+</html>
