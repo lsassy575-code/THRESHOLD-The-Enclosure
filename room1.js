@@ -1,7 +1,7 @@
 // room1.js — Seamless Room 01 module ("The Enclosure")
 // Two-way live 3D RenderTarget portal + double-sided FEED trap + tunnel drop-in ceiling portal
 // + live Overseer Floor (Room 4) skylight portal + climbable rope escape + tunnel-linked shadow creature
-// + ordered Overseer release sequence (lower sheep -> retract rope -> seal hatch -> release/contain)
+// + ordered Overseer release sequence + experiment stat tracking for Room 4's leaderboard
 window.initRoom1 = function (ctx) {
   const {
     scene,
@@ -85,8 +85,11 @@ window.initRoom1 = function (ctx) {
   let playedScatterSound = false;
   let activeSheep = null;
 
-  // False-objective FEED mechanic state
+  // False-objective FEED mechanic state + Experiment stats for Room 4
   let sheepEatTimer = 0;
+  let feedCount = 0;
+  let starveWaitSec = 0;
+  let starveWaitLocked = false;
   const pellets = [];
 
   // Tunnel-linked creature state (STRICTLY ONE-TIME)
@@ -825,6 +828,15 @@ window.initRoom1 = function (ctx) {
 
   return {
     interactables: [hatchDoor, hatchKnob, trapDoorMesh, trapDoorBar, feedBtnOuter, feedBtnInner, rope, ropeHitbox],
+    getExperimentStats() {
+      return {
+        feedCount,
+        waitSeconds: Math.round(starveWaitSec),
+        ropeVisible: overlordGroup.visible && rope.visible,
+        ropeY: rope.position.y,
+        phase: cyclePhase
+      };
+    },
     dropIntoInnerPen(camera) {
       activeCameraRef = camera;
       playerInInnerPen = true;
@@ -844,7 +856,7 @@ window.initRoom1 = function (ctx) {
       messageText = 'TRAPPED IN THE ENCLOSURE. WAIT FOR THE OVERLORDS.';
       messageTimer = 5.0;
     },
-    // Driven in exact order by Room 4's Overseer terminal
+    // Optional hooks retained for backwards compatibility
     overseerLowerSheep() {
       const nextSheep = (activeSheep === sheep1) ? sheep2 : sheep1;
       nextSheep.group.rotation.set(0, 0, 0);
@@ -997,6 +1009,7 @@ window.initRoom1 = function (ctx) {
         messageTimer = 5.0;
         playSlamTrap();
       } else if (type === 'feedBtn' && trapDoorClosed && cyclePhase === 'alive') {
+        feedCount++;
         trappedElapsed = Math.max(0, trappedElapsed - 5);
         sheepEatTimer = 1.2;
         playFeedBeep();
@@ -1144,6 +1157,12 @@ window.initRoom1 = function (ctx) {
         return;
       }
       trappedElapsed += dt * DECAY_TIME_SCALE;
+
+      if (cyclePhase === 'alive' && !starveWaitLocked) {
+        starveWaitSec += dt;
+      } else if (cyclePhase !== 'alive') {
+        starveWaitLocked = true;
+      }
 
       if (trappedElapsed >= T_STARVE && trappedElapsed < T_SIDE) {
         if (cyclePhase !== 'dying_side') {
