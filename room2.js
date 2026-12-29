@@ -218,10 +218,16 @@ window.initRoom2 = function (ctx) {
 
   return {
     interactables,
-    renderPortal(renderer) {
+    renderPortal(renderer, playerCamera) {
       if (!door2Open && Math.abs(door2Angle) < 0.03) {
         door2Recess.visible = false;
         return;
+      }
+      if (playerCamera) {
+        // Gently follow the player while keeping Door 2 centered
+        const lookX = 24.0 + (playerCamera.position.x - 24.0) * 0.45;
+        const lookZ = 10.0 + (playerCamera.position.z - 10.0) * 0.45;
+        door2PortalCam.lookAt(lookX, 1.15, lookZ);
       }
       door2Recess.visible = false;
       const prevTarget = renderer.getRenderTarget();
