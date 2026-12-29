@@ -1,7 +1,8 @@
 // room4.js — Seamless Room 04 module ("Overseer Floor 01")
 // Isolated at (270, 34) — matches index.html (x > 250) and room1.js overseerPortalCam.
 // Syncs winchCable to Room 1's rope + Experiment Results leaderboard (tracks minimized sheep)
-// + aimable laser enlarger that grows the tiny Room 5 door from red (locked) to green (open).
+// + aimable laser enlarger with dedicated ACTIVATE button that grows Door 05 (red -> green)
+// and turns red before smoothly shrinking back down when time expires.
 window.initRoom4 = function (ctx) {
   const {
     scene,
@@ -43,17 +44,19 @@ window.initRoom4 = function (ctx) {
   let lastStats = { feedCount: 0, waitSeconds: 0, sheepShrank: false };
 
   // Tiny Room 5 door + Laser Enlarger puzzle state
-  // doorPhase: locked | primed | aimed | firing | enlarged
+  // doorPhase: locked | primed | aimed | firing | enlarged | shrinking
   let ropeWasVisible = false;
   let doorPhase = 'locked';
   let beamTimer = 0;
   let enlargedTimer = 0;
+  let shrinkTimer = 0;
   let door5Scale = 0.22;
   let door5Open = false;
   let door5Angle = 0;
   let door5TargetAngle = 0;
   const BEAM_DURATION = 2.0;      // seconds to grow from tiny -> full size
-  const ENLARGED_DURATION = 22.0; // seconds Door 5 stays big before shrinking back
+  const ENLARGED_DURATION = 22.0; // seconds Door 5 stays big before turning red & shrinking
+  const SHRINK_DURATION = 1.6;    // seconds to shrink smoothly back to 0.22
 
   const interactables = [];
 
@@ -91,6 +94,23 @@ window.initRoom4 = function (ctx) {
     g.gain.exponentialRampToValueAtTime(0.001, now + BEAM_DURATION);
     osc.connect(g); g.connect(audioCtx.destination);
     osc.start(now); osc.stop(now + BEAM_DURATION + 0.05);
+  }
+
+  function playShrinkDoorSfx() {
+    const audioCtx = getAudioCtx();
+    if (!audioCtx || isMuted()) return;
+    if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+    const now = audioCtx.currentTime;
+    const osc = audioCtx.createOscillator();
+    const g = audioCtx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(420, now);
+    osc.frequency.exponentialRampToValueAtTime(95, now + SHRINK_DURATION);
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.08, now + 0.08);
+    g.gain.exponentialRampToValueAtTime(0.001, now + SHRINK_DURATION);
+    osc.connect(g); g.connect(audioCtx.destination);
+    osc.start(now); osc.stop(now + SHRINK_DURATION + 0.05);
   }
 
   // ---------------------------------------------------------------------------
@@ -161,13 +181,25 @@ window.initRoom4 = function (ctx) {
     return new THREE.CanvasTexture(c);
   }
 
+  function makeButtonTexture(label, bg = '#162026', fg = '#7af0ff') {
+    const c = document.createElement('canvas');
+    c.width = 512; c.height = 128;
+    const ctx2 = c.getContext('2d');
+    ctx2.fillStyle = bg; ctx2.fillRect(0, 0, 512, 128);
+    ctx2.strokeStyle = fg; ctx2.lineWidth = 8; ctx2.strokeRect(8, 8, 496, 112);
+    ctx2.fillStyle = fg; ctx2.font = 'bold 42px Courier New, monospace';
+    ctx2.textAlign = 'center'; ctx2.textBaseline = 'middle';
+    ctx2.fillText(label, 256, 66);
+    return new THREE.CanvasTexture(c);
+  }
+
   function makeLeaderboardTexture() {
     const c = document.createElement('canvas');
     c.width = 768; c.height = 384;
     const g = c.getContext('2d');
 
     g.fillStyle = '#0b1418'; g.fillRect(0, 0, 768, 384);
-    g.strokeStyle = doorPhase === 'aimed' ? '#52f2ff' : (doorPhase === 'enlarged' ? '#4de668' : '#7af0ff');
+    g.strokeStyle = doorPhase === 'aimed' ? '#52f2ff' : (doorPhase === 'enlarged' ? '#4de668' : (doorPhase === 'shrinking' ? '#ff594a' : '#7af0ff'));
     g.lineWidth = 6; g.strokeRect(10, 10, 748, 364);
 
     g.fillStyle = '#7af0ff'; g.font = 'bold 24px Courier New, monospace'; g.textAlign = 'left';
@@ -188,7 +220,7 @@ window.initRoom4 = function (ctx) {
       statusLine = 'ENLARGER: PRIMED — AIM LASER AT DOOR 05';
       statusColor = '#ffd166';
     } else if (doorPhase === 'aimed') {
-      statusLine = 'LOCKED ON DOOR 05 — CLICK SCREEN TO ACTIVATE';
+      statusLine = 'LOCKED ON DOOR 05 — PRESS [ACTIVATE] BELOW';
       statusColor = '#52f2ff';
     } else if (doorPhase === 'firing') {
       statusLine = 'ENLARGING DOOR 05... STAND BY';
@@ -196,6 +228,9 @@ window.initRoom4 = function (ctx) {
     } else if (doorPhase === 'enlarged') {
       statusLine = `DOOR 05 ACTIVE — ${Math.ceil(enlargedTimer)}S REMAINING`;
       statusColor = '#57f272';
+    } else if (doorPhase === 'shrinking') {
+      statusLine = 'DOOR 05 SEALED — SHRINKING...';
+      statusColor = '#ff6b5c';
     }
     g.fillStyle = 'rgba(0, 0, 0, 0.45)';
     g.fillRect(24, 86, 720, 30);
@@ -227,12 +262,7 @@ window.initRoom4 = function (ctx) {
     });
 
     g.fillStyle = 'rgba(122, 240, 255, 0.75)'; g.font = '14px Courier New, monospace'; g.textAlign = 'center';
-    g.fillText(
-      doorPhase === 'aimed'
-        ? 'CLICK SCREEN TO FIRE ENLARGER BEAM AT DOOR 05'
-        : 'CLICK SCREEN TO CYCLE: YOUR RANK / TOP 8 / OLD AGE (10–12 YRS)',
-      384, 362
-    );
+    g.fillText('CLICK SCREEN TO CYCLE: YOUR RANK / TOP 8 / OLD AGE (10–12 YRS)', 384, 362);
 
     return new THREE.CanvasTexture(c);
   }
@@ -374,7 +404,7 @@ window.initRoom4 = function (ctx) {
   scene.add(rackLabel);
 
   // ---------------------------------------------------------------------------
-  // Laser Enlarger Pad + Aimable Turret & Cross-Room Beam
+  // Laser Enlarger Pad + Aimable Turret & Cross-Room Beam (centered on tiny door)
   // ---------------------------------------------------------------------------
   const PAD_X = ROOM4_CX - 3.65;
   const PAD_Z = ROOM4_CZ + 2.55;
@@ -398,16 +428,18 @@ window.initRoom4 = function (ctx) {
   const laserBeam = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.72, ROOM4_H - 0.5, 16, 1, true), laserBeamMat);
   laserBeam.position.set(PAD_X, (ROOM4_H - 0.5) / 2 + 0.18, PAD_Z);
 
+  // Aim dead-center on the tiny Door 05 (scale 0.22 -> center height ~0.27)
   const DOOR5_X = ROOM4_CX + ROOM4_W / 2 - 0.08;
   const DOOR5_Z = ROOM4_CZ;
   const turretPos = new THREE.Vector3(PAD_X, ROOM4_H - 0.35, PAD_Z);
-  const doorTarget = new THREE.Vector3(DOOR5_X, 1.05, DOOR5_Z);
+  const doorTarget = new THREE.Vector3(DOOR5_X, 0.28, DOOR5_Z);
   const beamDist = turretPos.distanceTo(doorTarget);
 
   const doorBeamMat = new THREE.MeshBasicMaterial({
     color: 0x52f2ff, transparent: true, opacity: 0.0, side: THREE.DoubleSide
   });
-  const doorBeam = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.42, beamDist, 14, 1, true), doorBeamMat);
+  // Narrow (0.06) at turret (-Y), wide (0.42) at door (+Y)
+  const doorBeam = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.06, beamDist, 14, 1, true), doorBeamMat);
   doorBeam.position.copy(turretPos).lerp(doorTarget, 0.5);
   doorBeam.quaternion.setFromUnitVectors(
     new THREE.Vector3(0, 1, 0),
@@ -417,7 +449,7 @@ window.initRoom4 = function (ctx) {
   const aimLineGeo = new THREE.BufferGeometry().setFromPoints([turretPos, doorTarget]);
   const aimLine = new THREE.Line(
     aimLineGeo,
-    new THREE.LineBasicMaterial({ color: 0x52f2ff, transparent: true, opacity: 0.45 })
+    new THREE.LineBasicMaterial({ color: 0x52f2ff, transparent: true, opacity: 0.65 })
   );
   aimLine.visible = false;
 
@@ -449,18 +481,46 @@ window.initRoom4 = function (ctx) {
   scene.add(waitBayFloor, waitRail, waitingSheep1);
 
   // ---------------------------------------------------------------------------
-  // North Wall: Experiment Results & Enlarger Activation Screen
+  // North Wall: Experiment Results Screen + Dedicated FIRE / ACTIVATE Button
   // ---------------------------------------------------------------------------
   const screenMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
   const boardFrame = new THREE.Mesh(new THREE.BoxGeometry(4.8, 2.55, 0.14), steelMat);
-  boardFrame.position.set(ROOM4_CX, 1.95, ROOM4_CZ - 4.9);
+  boardFrame.position.set(ROOM4_CX, 2.1, ROOM4_CZ - 4.9);
   const screenMesh = new THREE.Mesh(new THREE.PlaneGeometry(4.5, 2.25), screenMat);
-  screenMesh.position.set(ROOM4_CX, 1.95, ROOM4_CZ - 4.82);
+  screenMesh.position.set(ROOM4_CX, 2.1, ROOM4_CZ - 4.82);
   screenMesh.userData = { interact: 'resultsScreen', room: 'room4' };
-  scene.add(boardFrame, screenMesh);
-  interactables.push(screenMesh);
+
+  const fireBtnMat = new THREE.MeshBasicMaterial({
+    map: makeButtonTexture('ACTIVATE LASER', '#151c20', '#58717a')
+  });
+  const fireBtnHousing = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.48, 0.14), steelMat);
+  fireBtnHousing.position.set(ROOM4_CX, 0.56, ROOM4_CZ - 4.84);
+  const fireBtnFace = new THREE.Mesh(new THREE.PlaneGeometry(2.02, 0.38), fireBtnMat);
+  fireBtnFace.position.set(ROOM4_CX, 0.56, ROOM4_CZ - 4.76);
+  fireBtnFace.userData = { interact: 'fireEnlargerBtn', room: 'room4' };
+
+  scene.add(boardFrame, screenMesh, fireBtnHousing, fireBtnFace);
+  interactables.push(screenMesh, fireBtnFace);
 
   let lastSecShown = -1;
+  function updateFireButtonUI() {
+    if (fireBtnMat.map) fireBtnMat.map.dispose();
+    if (doorPhase === 'aimed') {
+      fireBtnMat.map = makeButtonTexture('FIRE / ACTIVATE', '#0b3842', '#52f2ff');
+    } else if (doorPhase === 'firing') {
+      fireBtnMat.map = makeButtonTexture('FIRING BEAM...', '#0f4752', '#ffffff');
+    } else if (doorPhase === 'enlarged') {
+      fireBtnMat.map = makeButtonTexture(`ACTIVE: ${Math.ceil(enlargedTimer)}S`, '#0f3818', '#57f272');
+    } else if (doorPhase === 'shrinking') {
+      fireBtnMat.map = makeButtonTexture('DOOR SHRINKING', '#3b1512', '#ff6b5c');
+    } else if (doorPhase === 'primed') {
+      fireBtnMat.map = makeButtonTexture('AIM LASER FIRST', '#2e2712', '#ffd166');
+    } else {
+      fireBtnMat.map = makeButtonTexture('WAITING FOR ROPE', '#151c20', '#58717a');
+    }
+    fireBtnMat.needsUpdate = true;
+  }
+
   function refreshLeaderboardScreen() {
     if (typeof getRoom1Stats === 'function') {
       const s = getRoom1Stats();
@@ -472,6 +532,7 @@ window.initRoom4 = function (ctx) {
     if (screenMat.map) screenMat.map.dispose();
     screenMat.map = makeLeaderboardTexture();
     screenMat.needsUpdate = true;
+    updateFireButtonUI();
   }
 
   // ---------------------------------------------------------------------------
@@ -587,18 +648,22 @@ window.initRoom4 = function (ctx) {
           playConsoleBeep(240);
           messageText = 'WAIT FOR THE ROPE TO FINISH RETRACTING.';
           messageTimer = 2.6;
+        } else if (doorPhase === 'shrinking') {
+          playConsoleBeep(240);
+          messageText = 'WAIT FOR DOOR 05 TO FINISH SHRINKING.';
+          messageTimer = 2.4;
         } else if (doorPhase === 'primed') {
           doorPhase = 'aimed';
           aimLine.visible = true;
           playConsoleBeep(640);
           refreshLeaderboardScreen();
-          messageText = 'ENLARGER AIMED AT DOOR 05 — GO TO SCREEN & ACTIVATE.';
+          messageText = 'ENLARGER AIMED AT DOOR 05 — PRESS [FIRE / ACTIVATE].';
           messageTimer = 3.8;
         } else if (doorPhase === 'aimed') {
-          messageText = 'ALREADY AIMED — PRESS ACTIVATE ON THE SCREEN.';
+          messageText = 'ALREADY AIMED — PRESS [FIRE / ACTIVATE] BELOW SCREEN.';
           messageTimer = 2.4;
         }
-      } else if (type === 'resultsScreen') {
+      } else if (type === 'fireEnlargerBtn') {
         if (doorPhase === 'aimed') {
           doorPhase = 'firing';
           beamTimer = 0;
@@ -607,18 +672,26 @@ window.initRoom4 = function (ctx) {
           refreshLeaderboardScreen();
           messageText = 'FIRING ENLARGER BEAM...';
           messageTimer = 2.2;
-        } else {
-          viewPage = (viewPage + 1) % 3;
-          refreshLeaderboardScreen();
-          playConsoleBeep(580);
+        } else if (doorPhase === 'primed') {
+          playConsoleBeep(260);
+          messageText = 'AIM THE LASER ENLARGER AT DOOR 05 FIRST.';
+          messageTimer = 2.6;
+        } else if (doorPhase === 'locked') {
+          playConsoleBeep(240);
+          messageText = 'WAITING FOR ROPE TO FINISH RETRACTING.';
+          messageTimer = 2.6;
         }
+      } else if (type === 'resultsScreen') {
+        viewPage = (viewPage + 1) % 3;
+        refreshLeaderboardScreen();
+        playConsoleBeep(580);
       } else if (type === 'room5Door') {
         if (doorPhase !== 'enlarged') {
           playCreak(true);
           playConsoleBeep(260);
           messageText = doorPhase === 'locked'
             ? 'DOOR 05 TOO SMALL — WAIT FOR ROPE TO RETRACT.'
-            : 'TOO SMALL! AIM ENLARGER & ACTIVATE ON SCREEN.';
+            : 'TOO SMALL! AIM ENLARGER & PRESS [FIRE / ACTIVATE].';
           messageTimer = 3.2;
           return;
         }
@@ -636,10 +709,16 @@ window.initRoom4 = function (ctx) {
       if (target === 'aimEnlarger') {
         if (doorPhase === 'primed') return 'CLICK/TAP TO AIM LASER AT DOOR 05';
         if (doorPhase === 'locked') return 'ENLARGER CHARGING...';
+        if (doorPhase === 'shrinking') return 'RESETTING ENLARGER...';
         return 'ENLARGER AIMED AT DOOR 05';
       }
+      if (target === 'fireEnlargerBtn') {
+        if (doorPhase === 'aimed') return 'CLICK/TAP TO FIRE ENLARGER BEAM';
+        if (doorPhase === 'primed') return 'AIM LASER AT DOOR 05 FIRST';
+        return 'ENLARGER STANDBY';
+      }
       if (target === 'resultsScreen') {
-        return doorPhase === 'aimed' ? 'CLICK/TAP TO ACTIVATE LASER BEAM' : 'CLICK/TAP TO CYCLE LEADERBOARD';
+        return 'CLICK/TAP TO CYCLE LEADERBOARD';
       }
       if (target === 'room5Door') {
         return doorPhase === 'enlarged'
@@ -697,14 +776,29 @@ window.initRoom4 = function (ctx) {
           refreshLeaderboardScreen();
         }
         if (enlargedTimer <= 0) {
-          doorPhase = 'primed';
+          // Turn RED & seal first, then smoothly shrink back down
+          doorPhase = 'shrinking';
+          shrinkTimer = 0;
           door5Open = false;
           door5TargetAngle = 0;
           lockLightMat.color.setHex(0xd9382c);
+          syncDoor5Visual(1.0, false);
+          playShrinkDoorSfx();
+          refreshLeaderboardScreen();
+          messageText = 'TIME UP — DOOR 05 LOCKED & SHRINKING!';
+          messageTimer = 3.0;
+        }
+      } else if (doorPhase === 'shrinking') {
+        shrinkTimer += dt;
+        const p = Math.min(1, shrinkTimer / SHRINK_DURATION);
+        const s = 1.0 - p * 0.78;
+        syncDoor5Visual(s, false);
+        if (p >= 1) {
+          doorPhase = 'primed';
           syncDoor5Visual(0.22, false);
           refreshLeaderboardScreen();
           playCreak(true);
-          messageText = 'DOOR 05 SHRANK BACK! RE-AIM ENLARGER.';
+          messageText = 'DOOR 05 SHRANK — RE-AIM ENLARGER TO TRY AGAIN.';
           messageTimer = 3.5;
         }
       }
