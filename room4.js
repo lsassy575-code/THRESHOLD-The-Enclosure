@@ -1,12 +1,14 @@
 // room4.js — Seamless Room 04 module ("Overseer Floor 01")
 // Isolated at (270, 34) — matches index.html (x > 250) and room1.js overseerPortalCam.
 // Syncs winchCable directly to Room 1's rope + replaces console controls with Experiment Results (100 subjects).
+// Faces the laser enlarger pad automatically on arrival via onSetLook.
 window.initRoom4 = function (ctx) {
   const {
     scene,
     playCreak,
     isMuted,
-    getRoom1Stats
+    getRoom1Stats,
+    onSetLook
   } = ctx;
 
   function getAudioCtx() {
@@ -510,6 +512,15 @@ window.initRoom4 = function (ctx) {
       activeCameraRef = camera;
       playerInRoom4 = true;
       camera.position.set(ROOM4_CX + 1.8, 1.65, ROOM4_CZ + 2.8);
+
+      // Face the laser enlarger pad (with the glass cage rack visible right behind it)
+      const dx = PAD_X - camera.position.x;
+      const dz = (PAD_Z - 0.5) - camera.position.z;
+      const targetYaw = Math.atan2(-dx, -dz);
+      if (typeof onSetLook === 'function') {
+        onSetLook(targetYaw, -0.06);
+      }
+
       if (assemblyState === 'idle') {
         assemblyState = 'pick';
         assemblyTimer = 0;
