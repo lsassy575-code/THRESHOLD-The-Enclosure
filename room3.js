@@ -2,7 +2,7 @@
 // Door 3 mounted cleanly in the main maze at (12.0, 14.0)
 // Contains 12 doors: 11 dead ends, 1 real entrance into a crouch tunnel leading to Room 4.
 window.initRoom3 = function (ctx) {
-  const { scene, makeWoodTexture, playCreak, onExitRoom3, onEnterRoom4Tunnel } = ctx;
+  const { scene, makeWoodTexture, playCreak, onEnterRoom3, onExitRoom3, onEnterRoom4Tunnel } = ctx;
 
   // Main maze placement for Door 3 (distinct from Room 2's door at x=24, z=10)
   const DOOR3_WORLD_X = 12.0;
@@ -116,19 +116,21 @@ window.initRoom3 = function (ctx) {
   // Live portal looking back out to the main maze / Door 3 when you turn around inside Room 3
   const exitPortalRT = new THREE.WebGLRenderTarget(512, 512);
   const exitPortalCam = new THREE.PerspectiveCamera(80, 1.32 / 2.24, 0.1, 60);
-  exitPortalCam.position.set(DOOR3_WORLD_X, 1.4, DOOR3_WORLD_Z + 3.2);
+  exitPortalCam.position.set(DOOR3_WORLD_X, 1.4, DOOR3_WORLD_Z + 1.4);
   exitPortalCam.lookAt(DOOR3_WORLD_X, 1.25, DOOR3_WORLD_Z + 14.0);
 
   const exitRecess = new THREE.Mesh(
     new THREE.PlaneGeometry(1.32, 2.24),
     new THREE.MeshBasicMaterial({ map: exitPortalRT.texture })
   );
-  exitRecess.position.set(ROOM3_CX, 1.15, ROOM3_START_Z + 0.04);
+  // Face +Z toward the corridor so it isn't back-faced when looking back toward ROOM3_START_Z
+  exitRecess.rotation.y = Math.PI;
+  exitRecess.position.set(ROOM3_CX, 1.15, ROOM3_START_Z + 0.16);
   exitRecess.visible = false;
   scene.add(exitRecess);
 
   const exitPivot = new THREE.Group();
-  exitPivot.position.set(ROOM3_CX - 0.65, 1.15, ROOM3_START_Z + 0.1);
+  exitPivot.position.set(ROOM3_CX - 0.65, 1.15, ROOM3_START_Z + 0.22);
   const exitDoor = new THREE.Mesh(new THREE.BoxGeometry(1.3, 2.2, 0.1), darkWoodMat);
   exitDoor.position.set(0.65, 0, 0);
   exitDoor.userData = { interact: 'exitRoom3', room: 'room3' };
@@ -214,6 +216,8 @@ window.initRoom3 = function (ctx) {
     },
     renderPortal(renderer) {
       const prevTarget = renderer.getRenderTarget();
+      const prevAutoClear = renderer.autoClear;
+      renderer.autoClear = true;
 
       // Forward portal: outside maze -> Room 3 corridor
       if (door3Open || Math.abs(door3Angle) >= 0.03) {
@@ -239,6 +243,7 @@ window.initRoom3 = function (ctx) {
         exitRecess.visible = false;
       }
 
+      renderer.autoClear = prevAutoClear;
       renderer.setRenderTarget(prevTarget);
     },
     isDoorOpenAt(x, z) {
@@ -274,6 +279,7 @@ window.initRoom3 = function (ctx) {
         camera.position.x = ROOM3_CX;
         camera.position.z = ROOM3_START_Z + 1.6;
         camera.rotation.y = Math.PI; // face down the 12-door corridor
+        if (typeof onEnterRoom3 === 'function') onEnterRoom3(camera);
         return;
       }
 
