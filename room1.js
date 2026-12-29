@@ -393,41 +393,61 @@ window.initRoom1 = function (ctx) {
   scene.add(healthBarGroup);
 
   // ---------------------------------------------------------------------------
-  // False-Objective Sign & Endless Food Dispenser Machine
+  // False-Objective Sign (curved cleanly around the outer wall)
   // ---------------------------------------------------------------------------
-  const signMesh = new THREE.Mesh(
-    new THREE.PlaneGeometry(2.2, 0.82),
-    new THREE.MeshBasicMaterial({
-      map: makeSignTexture('KEEP THE SHEEP ALIVE', '— FEED IT —'),
-      side: THREE.DoubleSide
-    })
+  const signTex = makeSignTexture('KEEP THE SHEEP ALIVE', '— FEED IT —');
+  // Wrap an arc slightly inside ROOM_WALL_R, well above the wooden poles.
+  const signRadius = ROOM_WALL_R - 0.08;
+  const signArc = 0.85; // radians (~48 degrees wide)
+  const signGeo = new THREE.CylinderGeometry(
+    signRadius, signRadius, 1.05,
+    24, 1, true,
+    Math.PI - signArc / 2,
+    signArc
   );
-  // Placed right across from the tunnel entrance facing -Z toward the player
-  signMesh.position.set(RITUAL_CX, 2.95, RITUAL_CZ - INNER_FENCE_R + 0.18);
-  signMesh.rotation.y = Math.PI;
+  // Flip horizontally so the text reads left-to-right from inside the cylinder
+  signGeo.scale(-1, 1, 1);
+  const signMesh = new THREE.Mesh(
+    signGeo,
+    new THREE.MeshBasicMaterial({ map: signTex, side: THREE.DoubleSide })
+  );
+  signMesh.position.set(RITUAL_CX, 3.65, RITUAL_CZ);
   scene.add(signMesh);
 
+  // ---------------------------------------------------------------------------
+  // Slim Flat-Screen Food Dispenser (tucked back flush against the inner curve)
+  // ---------------------------------------------------------------------------
   const dispenserGroup = new THREE.Group();
-  const metalMat = new THREE.MeshStandardMaterial({ color: 0x4b4e52, metalness: 0.65, roughness: 0.35 });
-  const dBody = new THREE.Mesh(new THREE.BoxGeometry(0.68, 1.35, 0.56), metalMat);
+  const metalMat = new THREE.MeshStandardMaterial({ color: 0x3b3d40, metalness: 0.7, roughness: 0.3 });
+  // Slimmer, flat-screen body
+  const dBody = new THREE.Mesh(new THREE.BoxGeometry(0.76, 1.25, 0.16), metalMat);
   dBody.position.y = 1.15;
-  const dChute = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.28, 0.38), metalMat);
-  dChute.position.set(0, 0.72, 0.25);
-  dChute.rotation.x = 0.45;
-  const feedBtn = new THREE.Mesh(
-    new THREE.BoxGeometry(0.34, 0.24, 0.12),
-    new THREE.MeshStandardMaterial({ color: 0x3eb84d, emissive: 0x164a1c, roughness: 0.3 })
-  );
-  feedBtn.position.set(0, 1.25, -0.32);
-  feedBtn.userData = { interact: 'feedBtn' };
+
+  // Flat backlit screen bezel at the top
   const feedBtnLabel = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.46, 0.2),
-    new THREE.MeshBasicMaterial({ map: makeSignTexture('PRESS', 'FEED', '#1f4d26', '#ffffff') })
+    new THREE.PlaneGeometry(0.62, 0.32),
+    new THREE.MeshBasicMaterial({ map: makeSignTexture('PRESS', 'FEED', '#1a4220', '#b6ffb8') })
   );
-  feedBtnLabel.position.set(0, 1.56, -0.29);
+  feedBtnLabel.position.set(0, 1.48, -0.09);
   feedBtnLabel.rotation.y = Math.PI;
+
+  // Recessed flat green button right below the screen
+  const feedBtn = new THREE.Mesh(
+    new THREE.BoxGeometry(0.42, 0.22, 0.05),
+    new THREE.MeshStandardMaterial({ color: 0x3eb84d, emissive: 0x1a5c22, roughness: 0.25 })
+  );
+  feedBtn.position.set(0, 1.12, -0.1);
+  feedBtn.userData = { interact: 'feedBtn' };
+
+  // Low-profile chute angled out toward the sheep
+  const dChute = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.18, 0.22), metalMat);
+  dChute.position.set(0, 0.74, 0.12);
+  dChute.rotation.x = 0.55;
+
   dispenserGroup.add(dBody, dChute, feedBtn, feedBtnLabel);
-  dispenserGroup.position.set(RITUAL_CX + 1.35, 0, RITUAL_CZ - INNER_FENCE_R - 0.18);
+  // Tucked back slightly further from the poles and angled toward the player
+  dispenserGroup.position.set(RITUAL_CX + 1.55, 0, RITUAL_CZ - INNER_FENCE_R + 0.12);
+  dispenserGroup.rotation.y = -0.35;
   scene.add(dispenserGroup);
 
   const pelletGeo = new THREE.BoxGeometry(0.08, 0.08, 0.08);
@@ -436,9 +456,9 @@ window.initRoom1 = function (ctx) {
     for (let i = 0; i < 6; i++) {
       const m = new THREE.Mesh(pelletGeo, pelletMat);
       m.position.set(
-        RITUAL_CX + 1.35 + (Math.random() - 0.5) * 0.14,
+        RITUAL_CX + 1.5 + (Math.random() - 0.5) * 0.14,
         0.78,
-        RITUAL_CZ - INNER_FENCE_R + 0.25
+        RITUAL_CZ - INNER_FENCE_R + 0.45
       );
       scene.add(m);
       pellets.push({
