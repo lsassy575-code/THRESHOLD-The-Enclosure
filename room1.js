@@ -1,7 +1,16 @@
 // room1.js — Seamless Room 01 module ("The Enclosure")
-// Two-way live 3D RenderTarget portal + full procedural SFX + endless re-springable trap loop
+// Two-way live 3D RenderTarget portal + post-sequence shapeshifter dash + full procedural SFX
 window.initRoom1 = function (ctx) {
-  const { scene, makeWoodTexture, playCreak, playSlamTrap, playRadioChatter, audioCtx, isMuted } = ctx;
+  const {
+    scene,
+    makeWoodTexture,
+    playCreak,
+    playSlamTrap,
+    playRadioChatter,
+    audioCtx,
+    isMuted,
+    onCreatureDash
+  } = ctx;
 
   const HATCH_WORLD_X = 20;
   const HATCH_WORLD_Z = 22.0;
@@ -42,6 +51,13 @@ window.initRoom1 = function (ctx) {
   let playedCollapseSound = false;
   let playedScatterSound = false;
   let activeSheep = null;
+
+  // Post-sequence creature dash scare state
+  let hasCompletedCycle = false;
+  let creatureDashTriggered = false;
+  let creatureDashActive = false;
+  let creatureDashElapsed = 0;
+  const CREATURE_DASH_DURATION = 0.72;
 
   // ---------------------------------------------------------------------------
   // Procedural Sound Effects (uses existing audioCtx + mute button)
@@ -127,6 +143,41 @@ window.initRoom1 = function (ctx) {
     osc.start(now); osc.stop(now + 3.3);
   }
 
+  function playCreatureDashSfx() {
+    if (!audioCtx || isMuted()) return;
+    const now = audioCtx.currentTime;
+    // Fast, scraping whoosh across the hall
+    const len = Math.floor(audioCtx.sampleRate * 0.72);
+    const buf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      d[i] = (Math.random() * 2 - 1) * Math.sin((i / len) * Math.PI);
+    }
+    const src = audioCtx.createBufferSource(); src.buffer = buf;
+    const bp = audioCtx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(220, now);
+    bp.frequency.exponentialRampToValueAtTime(1400, now + 0.28);
+    bp.frequency.exponentialRampToValueAtTime(160, now + 0.72);
+    bp.Q.value = 3.2;
+    const g = audioCtx.createGain();
+    g.gain.setValueAtTime(0.28, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.72);
+    src.connect(bp); bp.connect(g); g.connect(audioCtx.destination);
+    src.start(now);
+
+    // Subtle low unsettling sub-hit
+    const osc = audioCtx.createOscillator();
+    const og = audioCtx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(92, now);
+    osc.frequency.exponentialRampToValueAtTime(34, now + 0.65);
+    og.gain.setValueAtTime(0.14, now);
+    og.gain.exponentialRampToValueAtTime(0.001, now + 0.68);
+    osc.connect(og); og.connect(audioCtx.destination);
+    osc.start(now); osc.stop(now + 0.7);
+  }
+
   // ---------------------------------------------------------------------------
   // Hatch in the First Room Wall (Live 3D Portal into Room 01 — no hole needed!)
   // ---------------------------------------------------------------------------
@@ -158,9 +209,31 @@ window.initRoom1 = function (ctx) {
     new THREE.PlaneGeometry(tunnelW, tunnelH),
     new THREE.MeshBasicMaterial({ map: exitPortalRT.texture })
   );
-  // Positioned at the start of the tunnel, facing +Z (toward Room 1)
   tunnelExitPortal.position.set(TUNNEL_ORIGIN_X, tunnelH / 2, TUNNEL_ORIGIN_Z - 0.38);
   scene.add(tunnelExitPortal);
+
+  // ---------------------------------------------------------------------------
+  // Blackened Shapeshifter Creature (dashes left-to-right across exit portal)
+  // ---------------------------------------------------------------------------
+  const creatureGroup = new THREE.Group();
+  const creatureMat = new THREE.MeshBasicMaterial({ color: 0x050404 });
+  const cTorso = new THREE.Mesh(new THREE.BoxGeometry(0.42, 1.15, 0.28), creatureMat);
+  cTorso.position.y = 1.25;
+  const cHead = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.42, 0.28), creatureMat);
+  cHead.position.set(0.06, 2.02, 0.04);
+  const cArmL = new THREE.Mesh(new THREE.BoxGeometry(0.11, 1.35, 0.11), creatureMat);
+  cArmL.position.set(-0.28, 0.95, 0.12);
+  cArmL.rotation.z = 0.28;
+  const cArmR = new THREE.Mesh(new THREE.BoxGeometry(0.11, 1.42, 0.11), creatureMat);
+  cArmR.position.set(0.32, 0.9, -0.08);
+  cArmR.rotation.z = -0.35;
+  const cLegL = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.92, 0.14), creatureMat);
+  cLegL.position.set(-0.14, 0.46, 0);
+  const cLegR = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.92, 0.14), creatureMat);
+  cLegR.position.set(0.14, 0.46, 0);
+  creatureGroup.add(cTorso, cHead, cArmL, cArmR, cLegL, cLegR);
+  creatureGroup.visible = false;
+  scene.add(creatureGroup);
 
   const frameBarH = new THREE.BoxGeometry(1.38, 0.12, 0.14);
   const frameBarV = new THREE.BoxGeometry(0.12, 1.34, 0.14);
@@ -211,9 +284,9 @@ window.initRoom1 = function (ctx) {
   const roomCeil = new THREE.Mesh(new THREE.CircleGeometry(ROOM_WALL_R + 0.4, 32), roomFloorMat);
   roomCeil.rotation.x = Math.PI / 2;
   roomCeil.position.set(RITUAL_CX, roomH, RITUAL_CZ);
+
   // Cut a rectangular doorway hole in the circular wall for the crouch tunnel
   const halfGapAngle = Math.asin((tunnelW / 2) / ROOM_WALL_R);
-  // In Three.js CylinderGeometry, theta = Math.PI is -Z (where the tunnel meets the room)
   const mainWall = new THREE.Mesh(
     new THREE.CylinderGeometry(
       ROOM_WALL_R, ROOM_WALL_R, roomH,
@@ -314,7 +387,7 @@ window.initRoom1 = function (ctx) {
     });
   }
 
-  // Overlords & Heavenly Light Rig (toggled off cleanly when the top hatch shuts)
+  // Overlords & Heavenly Light Rig
   const overlordGroup = new THREE.Group();
   overlordGroup.visible = false;
 
@@ -442,6 +515,16 @@ window.initRoom1 = function (ctx) {
         camera.position.z = 21.45;
       }
       if (camera.position.x > 65) {
+        // Trigger the blackened shapeshifter dash across the exit portal when leaving post-sequence
+        if (hasCompletedCycle && !creatureDashTriggered && isCrouching && camera.position.z < 26.5) {
+          creatureDashTriggered = true;
+          creatureDashActive = true;
+          creatureDashElapsed = 0;
+          creatureGroup.visible = true;
+          creatureGroup.position.set(HATCH_WORLD_X - 4.2, 0, HATCH_WORLD_Z - 3.8);
+          playCreatureDashSfx();
+          if (typeof onCreatureDash === 'function') onCreatureDash();
+        }
         const dist = Math.hypot(camera.position.x - RITUAL_CX, camera.position.z - RITUAL_CZ);
         if (dist < OUTER_FENCE_R - 0.35 && dist > INNER_FENCE_R) {
           playerInsideRing = true;
@@ -480,6 +563,23 @@ window.initRoom1 = function (ctx) {
       hatchPivot.rotation.y = hatchAngle;
       trapDoorAngle += (trapDoorTargetAngle - trapDoorAngle) * Math.min(1, dt * 9);
       trapDoorPivot.rotation.y = trapDoorAngle;
+
+      // Animate the jerky, unnatural shapeshifter dash across the yellow maze
+      if (creatureDashActive) {
+        creatureDashElapsed += dt;
+        const p = Math.min(1, creatureDashElapsed / CREATURE_DASH_DURATION);
+        // Step-quantized motion makes it look eerily low-framerate and unnatural
+        const jp = Math.floor(p * 11) / 11;
+        creatureGroup.position.x = (HATCH_WORLD_X - 4.2) + jp * 8.8;
+        creatureGroup.position.z = (HATCH_WORLD_Z - 3.8) + Math.sin(jp * Math.PI * 5) * 0.25;
+        creatureGroup.position.y = Math.abs(Math.sin(jp * Math.PI * 6)) * 0.14;
+        cTorso.rotation.z = Math.sin(tSec * 45) * 0.28;
+        cHead.rotation.z = Math.cos(tSec * 52) * 0.42;
+        if (p >= 1) {
+          creatureDashActive = false;
+          creatureGroup.visible = false;
+        }
+      }
 
       if (cyclePhase === 'alive') {
         activeSheep.group.rotation.y = Math.sin(tSec * 0.45) * 0.14;
@@ -604,6 +704,7 @@ window.initRoom1 = function (ctx) {
         trappedElapsed = 0;
         cyclePhase = 'alive';
         bleatTimer = 5.0;
+        hasCompletedCycle = true;
         playCreak(true);
       }
     }
