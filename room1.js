@@ -1,5 +1,5 @@
 // room1.js — Seamless Room 01 module ("The Enclosure")
-// Two-way live 3D RenderTarget portal + post-sequence shapeshifter dash + full procedural SFX
+// Two-way live 3D RenderTarget portal + false-objective FEED trap + post-sequence shapeshifter dash + full procedural SFX
 window.initRoom1 = function (ctx) {
   const {
     scene,
@@ -25,7 +25,7 @@ window.initRoom1 = function (ctx) {
   const tunnelH = 1.28;
   const tunnelLen = 7.6;
 
-  // Set to 1.0 for the real slow-burn wait (~3 mins to start dying, ~6.5 mins total).
+  // Set to 1.0 for the real slow-burn wait (~3 mins to starve to 0%, ~6.5 mins total).
   // Set to 20.0 temporarily to test the full sequence in ~20 seconds!
   const DECAY_TIME_SCALE = 1.0;
 
@@ -51,6 +51,10 @@ window.initRoom1 = function (ctx) {
   let playedCollapseSound = false;
   let playedScatterSound = false;
   let activeSheep = null;
+
+  // False-objective FEED mechanic state
+  let sheepEatTimer = 0;
+  const pellets = [];
 
   // Post-sequence creature dash scare state
   let hasCompletedCycle = false;
@@ -93,6 +97,20 @@ window.initRoom1 = function (ctx) {
     osc.connect(filter); filter.connect(g); g.connect(audioCtx.destination);
     osc.start(now); lfo.start(now);
     osc.stop(now + dur + 0.05); lfo.stop(now + dur + 0.05);
+  }
+
+  function playFeedBeep() {
+    if (!audioCtx || isMuted()) return;
+    const now = audioCtx.currentTime;
+    const osc = audioCtx.createOscillator();
+    const g = audioCtx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(660, now);
+    osc.frequency.setValueAtTime(880, now + 0.07);
+    g.gain.setValueAtTime(0.08, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+    osc.connect(g); g.connect(audioCtx.destination);
+    osc.start(now); osc.stop(now + 0.24);
   }
 
   function playHeavyThud() {
@@ -146,7 +164,6 @@ window.initRoom1 = function (ctx) {
   function playCreatureDashSfx() {
     if (!audioCtx || isMuted()) return;
     const now = audioCtx.currentTime;
-    // Fast, scraping whoosh across the hall
     const len = Math.floor(audioCtx.sampleRate * 0.72);
     const buf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
     const d = buf.getChannelData(0);
@@ -166,7 +183,6 @@ window.initRoom1 = function (ctx) {
     src.connect(bp); bp.connect(g); g.connect(audioCtx.destination);
     src.start(now);
 
-    // Subtle low unsettling sub-hit
     const osc = audioCtx.createOscillator();
     const og = audioCtx.createGain();
     osc.type = 'sawtooth';
@@ -176,6 +192,28 @@ window.initRoom1 = function (ctx) {
     og.gain.exponentialRampToValueAtTime(0.001, now + 0.68);
     osc.connect(og); og.connect(audioCtx.destination);
     osc.start(now); osc.stop(now + 0.7);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Helper: Canvas sign texture
+  // ---------------------------------------------------------------------------
+  function makeSignTexture(line1, line2, bg = '#2b2416', fg = '#f2e49e') {
+    const c = document.createElement('canvas');
+    c.width = 512; c.height = 192;
+    const ctx2 = c.getContext('2d');
+    ctx2.fillStyle = bg;
+    ctx2.fillRect(0, 0, 512, 192);
+    ctx2.strokeStyle = fg;
+    ctx2.lineWidth = 8;
+    ctx2.strokeRect(10, 10, 492, 172);
+    ctx2.fillStyle = fg;
+    ctx2.font = 'bold 34px Courier New, monospace';
+    ctx2.textAlign = 'center';
+    ctx2.textBaseline = 'middle';
+    ctx2.fillText(line1, 256, 70);
+    ctx2.font = 'bold 30px Courier New, monospace';
+    ctx2.fillText(line2, 256, 126);
+    return new THREE.CanvasTexture(c);
   }
 
   // ---------------------------------------------------------------------------
@@ -285,7 +323,6 @@ window.initRoom1 = function (ctx) {
   roomCeil.rotation.x = Math.PI / 2;
   roomCeil.position.set(RITUAL_CX, roomH, RITUAL_CZ);
 
-  // Cut a rectangular doorway hole in the circular wall for the crouch tunnel
   const halfGapAngle = Math.asin((tunnelW / 2) / ROOM_WALL_R);
   const mainWall = new THREE.Mesh(
     new THREE.CylinderGeometry(
@@ -332,13 +369,87 @@ window.initRoom1 = function (ctx) {
       g.add(leg);
     });
     g.add(b, h, cap);
-    return { group: g, body: b, woolMat: wMat };
+    return { group: g, body: b, head: h, woolMat: wMat };
   }
 
   const sheep1 = buildSheep();
   sheep1.group.position.set(RITUAL_CX, 0, RITUAL_CZ);
   scene.add(sheep1.group);
   activeSheep = sheep1;
+
+  // ---------------------------------------------------------------------------
+  // Floating 3D Health Bar above the sheep
+  // ---------------------------------------------------------------------------
+  const healthBarGroup = new THREE.Group();
+  const hbBg = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.3, 0.18),
+    new THREE.MeshBasicMaterial({ color: 0x1a1612, side: THREE.DoubleSide })
+  );
+  const hbFillMat = new THREE.MeshBasicMaterial({ color: 0x52c44d, side: THREE.DoubleSide });
+  const hbFill = new THREE.Mesh(new THREE.PlaneGeometry(1.22, 0.11), hbFillMat);
+  hbFill.position.z = 0.01;
+  healthBarGroup.add(hbBg, hbFill);
+  healthBarGroup.position.set(RITUAL_CX, 2.05, RITUAL_CZ);
+  scene.add(healthBarGroup);
+
+  // ---------------------------------------------------------------------------
+  // False-Objective Sign & Endless Food Dispenser Machine
+  // ---------------------------------------------------------------------------
+  const signMesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(2.2, 0.82),
+    new THREE.MeshBasicMaterial({
+      map: makeSignTexture('KEEP THE SHEEP ALIVE', '— FEED IT —'),
+      side: THREE.DoubleSide
+    })
+  );
+  // Placed right across from the tunnel entrance facing -Z toward the player
+  signMesh.position.set(RITUAL_CX, 2.95, RITUAL_CZ - INNER_FENCE_R + 0.18);
+  signMesh.rotation.y = Math.PI;
+  scene.add(signMesh);
+
+  const dispenserGroup = new THREE.Group();
+  const metalMat = new THREE.MeshStandardMaterial({ color: 0x4b4e52, metalness: 0.65, roughness: 0.35 });
+  const dBody = new THREE.Mesh(new THREE.BoxGeometry(0.68, 1.35, 0.56), metalMat);
+  dBody.position.y = 1.15;
+  const dChute = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.28, 0.38), metalMat);
+  dChute.position.set(0, 0.72, 0.25);
+  dChute.rotation.x = 0.45;
+  const feedBtn = new THREE.Mesh(
+    new THREE.BoxGeometry(0.34, 0.24, 0.12),
+    new THREE.MeshStandardMaterial({ color: 0x3eb84d, emissive: 0x164a1c, roughness: 0.3 })
+  );
+  feedBtn.position.set(0, 1.25, -0.32);
+  feedBtn.userData = { interact: 'feedBtn' };
+  const feedBtnLabel = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.46, 0.2),
+    new THREE.MeshBasicMaterial({ map: makeSignTexture('PRESS', 'FEED', '#1f4d26', '#ffffff') })
+  );
+  feedBtnLabel.position.set(0, 1.56, -0.29);
+  feedBtnLabel.rotation.y = Math.PI;
+  dispenserGroup.add(dBody, dChute, feedBtn, feedBtnLabel);
+  dispenserGroup.position.set(RITUAL_CX + 1.35, 0, RITUAL_CZ - INNER_FENCE_R - 0.18);
+  scene.add(dispenserGroup);
+
+  const pelletGeo = new THREE.BoxGeometry(0.08, 0.08, 0.08);
+  const pelletMat = new THREE.MeshStandardMaterial({ color: 0xc49a45, roughness: 0.9 });
+  function spawnFoodPellets() {
+    for (let i = 0; i < 6; i++) {
+      const m = new THREE.Mesh(pelletGeo, pelletMat);
+      m.position.set(
+        RITUAL_CX + 1.35 + (Math.random() - 0.5) * 0.14,
+        0.78,
+        RITUAL_CZ - INNER_FENCE_R + 0.25
+      );
+      scene.add(m);
+      pellets.push({
+        mesh: m,
+        vx: (-0.85 - Math.random() * 0.65),
+        vy: (1.2 + Math.random() * 0.8),
+        vz: (1.6 + Math.random() * 0.7),
+        life: 1.4
+      });
+    }
+  }
 
   // Skeleton reveal (transparent enabled so it can fade out cleanly)
   const skeletonGroup = new THREE.Group();
@@ -465,20 +576,18 @@ window.initRoom1 = function (ctx) {
   scene.add(trapDoorPivot);
 
   return {
-    interactables: [hatchDoor, hatchKnob, trapDoorMesh, trapDoorBar],
+    interactables: [hatchDoor, hatchKnob, trapDoorMesh, trapDoorBar, feedBtn],
     renderPortal(renderer) {
       if (!hatchOpen) {
         tunnelExitPortal.visible = false;
         return;
       }
 
-      // 1) Front portal (in maze -> looking into Room 1 tunnel)
       hatchRecess.visible = false;
       renderer.setRenderTarget(portalRT);
       renderer.render(scene, portalCam);
       hatchRecess.visible = true;
 
-      // 2) Exit portal (in Room 1 tunnel -> looking back into yellow maze)
       tunnelExitPortal.visible = false;
       renderer.setRenderTarget(exitPortalRT);
       renderer.render(scene, exitPortalCam);
@@ -515,7 +624,6 @@ window.initRoom1 = function (ctx) {
         camera.position.z = 21.45;
       }
       if (camera.position.x > 65) {
-        // Trigger the blackened shapeshifter dash across the exit portal when leaving post-sequence
         if (hasCompletedCycle && !creatureDashTriggered && isCrouching && camera.position.z < 26.5) {
           creatureDashTriggered = true;
           creatureDashActive = true;
@@ -546,15 +654,24 @@ window.initRoom1 = function (ctx) {
         playedScatterSound = false;
         sheepLight.intensity = 0.85;
         sheepLight.color.setHex(0xc96f55);
-        messageText = 'YOU JUST LOCKED YOURSELF IN.';
-        messageTimer = 5.5;
+        messageText = 'KEEP THE SHEEP ALIVE.';
+        messageTimer = 5.0;
         playSlamTrap();
+      } else if (type === 'feedBtn' && cyclePhase === 'alive') {
+        trappedElapsed = Math.max(0, trappedElapsed - 40);
+        sheepEatTimer = 1.2;
+        playFeedBeep();
+        spawnFoodPellets();
+        playSheepBleat(false);
+        messageText = 'SHEEP FED (+HEALTH)';
+        messageTimer = 1.8;
       }
     },
     getPrompt(target) {
       if (messageTimer > 0) return messageText;
       if (target === 'hatch') return hatchOpen ? 'CLICK/TAP TO CLOSE (C TO CROUCH)' : 'CLICK/TAP TO OPEN HATCH';
       if (target === 'trapDoor' && !trapDoorClosed && cyclePhase === 'alive') return 'CLICK/TAP TO PUSH DOOR PAST';
+      if (target === 'feedBtn' && cyclePhase === 'alive') return 'CLICK/TAP TO FEED SHEEP';
       return '';
     },
     update(dt, tSec, buzzGain) {
@@ -564,11 +681,41 @@ window.initRoom1 = function (ctx) {
       trapDoorAngle += (trapDoorTargetAngle - trapDoorAngle) * Math.min(1, dt * 9);
       trapDoorPivot.rotation.y = trapDoorAngle;
 
+      // Update flying feed pellets
+      for (let i = pellets.length - 1; i >= 0; i--) {
+        const pl = pellets[i];
+        pl.vy -= 9.8 * dt;
+        pl.mesh.position.x += pl.vx * dt;
+        pl.mesh.position.y += pl.vy * dt;
+        pl.mesh.position.z += pl.vz * dt;
+        if (pl.mesh.position.y < 0.05) {
+          pl.mesh.position.y = 0.05;
+          pl.vx *= 0.3; pl.vz *= 0.3; pl.vy = 0;
+        }
+        pl.life -= dt;
+        if (pl.life <= 0) {
+          scene.remove(pl.mesh);
+          pellets.splice(i, 1);
+        }
+      }
+
+      // Update floating health bar
+      if (cyclePhase === 'alive') {
+        healthBarGroup.visible = true;
+        const hp = Math.max(0, Math.min(1, 1 - trappedElapsed / 180));
+        hbFill.scale.x = Math.max(0.001, hp);
+        hbFill.position.x = -(1 - hp) * 0.61;
+        if (hp > 0.55) hbFillMat.color.setHex(0x52c44d);
+        else if (hp > 0.25) hbFillMat.color.setHex(0xe8c43a);
+        else hbFillMat.color.setHex(0xd63a30);
+      } else {
+        healthBarGroup.visible = false;
+      }
+
       // Animate the jerky, unnatural shapeshifter dash across the yellow maze into Door 2 at (24.0, 10.0)
       if (creatureDashActive) {
         creatureDashElapsed += dt;
         const p = Math.min(1, creatureDashElapsed / CREATURE_DASH_DURATION);
-        // Step-quantized motion makes it look eerily low-framerate and unnatural
         const jp = Math.floor(p * 11) / 11;
         creatureGroup.position.x = 15.5 + jp * (24.0 - 15.5);
         creatureGroup.position.z = 16.5 + jp * (10.2 - 16.5) + Math.sin(jp * Math.PI * 5) * 0.2;
@@ -583,6 +730,12 @@ window.initRoom1 = function (ctx) {
 
       if (cyclePhase === 'alive') {
         activeSheep.group.rotation.y = Math.sin(tSec * 0.45) * 0.14;
+        if (sheepEatTimer > 0) {
+          sheepEatTimer -= dt;
+          activeSheep.head.position.y = 0.72 + Math.abs(Math.sin(tSec * 14)) * 0.18;
+        } else {
+          activeSheep.head.position.y = 1.12;
+        }
         activeSheep.body.scale.y = 1 + Math.sin(tSec * 2.1) * 0.025;
         if (trapDoorClosed) {
           bleatTimer -= dt;
