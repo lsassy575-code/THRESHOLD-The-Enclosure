@@ -3,6 +3,7 @@
 // + live Overseer Floor (Room 4) skylight portal + auto-snap climbable rope escape + tunnel-linked shadow creature
 // + ordered Overseer release sequence + temporary-enlargement sheep shrink after 5 feeds + stats for Room 4
 // + buried human skulls & leaning skeleton by the feed station
+// + redesigned hunched shadow creature that dashes for Door 2 from either Room 1 or Room 4 exit
 window.initRoom1 = function (ctx) {
   const {
     scene,
@@ -105,6 +106,9 @@ window.initRoom1 = function (ctx) {
   let creatureFinishTimer = 0;
   let creatureDone = false;
   let playerTunnelZ = 28.5;
+  let dashStartX = 18.8;
+  let dashStartZ = 14.5;
+  let dashDuration = 0.75;
 
   // Internal fly swarm audio nodes
   let flyNodes = null;
@@ -394,43 +398,118 @@ window.initRoom1 = function (ctx) {
   scene.add(tunnelExitPortal);
 
   // ---------------------------------------------------------------------------
-  // Tall Hunched Shadow Creature (linked to player's crawl through the tunnel)
+  // Tall Hunched Shadow Creature (jagged silhouette, claws, crooked head & spines)
   // ---------------------------------------------------------------------------
   const creatureGroup = new THREE.Group();
-  const cMat = new THREE.MeshBasicMaterial({ color: 0x060505 });
-  const cPelvis = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, 0.28, 8), cMat);
-  cPelvis.position.y = 1.02;
-  const cSpine = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 0.95, 8), cMat);
-  cSpine.position.set(0, 1.52, -0.08);
-  cSpine.rotation.x = -0.24;
-  const cNeck = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.07, 0.32, 8), cMat);
-  cNeck.position.set(0, 2.02, -0.22);
-  cNeck.rotation.x = -0.35;
-  const cHead = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 12), cMat);
-  cHead.scale.set(0.85, 1.25, 0.95);
-  cHead.position.set(0, 2.22, -0.3);
+  const cMat = new THREE.MeshBasicMaterial({ color: 0x050404 });
+  const cEdgeMat = new THREE.MeshBasicMaterial({ color: 0x171412 });
 
-  const eyeMat = new THREE.MeshBasicMaterial({ color: 0xeae5d0 });
-  const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.02, 6, 6), eyeMat);
-  eyeL.position.set(-0.055, 2.24, -0.43);
-  const eyeR = new THREE.Mesh(new THREE.SphereGeometry(0.02, 6, 6), eyeMat);
-  eyeR.position.set(0.055, 2.24, -0.43);
+  // Narrow twisted pelvis & hunched ribcage
+  const cPelvis = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.13, 0.28, 7), cMat);
+  cPelvis.position.set(0, 1.04, 0);
 
-  const cArmL = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.022, 1.38, 6), cMat);
-  cArmL.position.set(-0.22, 1.28, -0.18);
-  cArmL.rotation.z = 0.14;
-  cArmL.rotation.x = -0.12;
-  const cArmR = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.022, 1.44, 6), cMat);
-  cArmR.position.set(0.22, 1.25, -0.16);
-  cArmR.rotation.z = -0.16;
-  cArmR.rotation.x = -0.1;
+  const cSpine = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.11, 0.92, 6), cMat);
+  cSpine.position.set(0, 1.48, -0.1);
+  cSpine.rotation.x = -0.34;
 
-  const cLegL = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.035, 1.05, 6), cMat);
-  cLegL.position.set(-0.11, 0.52, 0);
-  const cLegR = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.035, 1.05, 6), cMat);
-  cLegR.position.set(0.11, 0.52, 0);
+  const cChest = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.34, 0.24), cMat);
+  cChest.position.set(0, 1.82, -0.22);
+  cChest.rotation.x = -0.28;
 
-  creatureGroup.add(cPelvis, cSpine, cNeck, cHead, eyeL, eyeR, cArmL, cArmR, cLegL, cLegR);
+  // Jagged back spines protruding up the hunch
+  for (let i = 0; i < 5; i++) {
+    const sp = new THREE.Mesh(new THREE.ConeGeometry(0.028, 0.2 + (i % 2) * 0.12, 4), cMat);
+    sp.position.set((i % 2 === 0 ? -0.04 : 0.04), 1.32 + i * 0.16, 0.04 - i * 0.04);
+    sp.rotation.x = 0.72;
+    creatureGroup.add(sp);
+  }
+
+  // Long crooked neck, distorted skull & gaping drooping jaw
+  const cNeck = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.065, 0.42, 6), cMat);
+  cNeck.position.set(0.02, 2.04, -0.34);
+  cNeck.rotation.x = -0.58;
+  cNeck.rotation.z = -0.16;
+
+  const cHead = new THREE.Mesh(new THREE.SphereGeometry(0.165, 10, 10), cMat);
+  cHead.scale.set(0.78, 1.32, 0.92);
+  cHead.position.set(0.04, 2.18, -0.52);
+  cHead.rotation.z = 0.24;
+
+  const cJaw = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.18, 0.14), cEdgeMat);
+  cJaw.position.set(0.05, 1.98, -0.54);
+  cJaw.rotation.x = 0.35;
+
+  // Subtle uneven horns/tendrils
+  const hornL = new THREE.Mesh(new THREE.ConeGeometry(0.02, 0.36, 4), cMat);
+  hornL.position.set(-0.07, 2.4, -0.5);
+  hornL.rotation.set(0.2, 0, 0.45);
+  const hornR = new THREE.Mesh(new THREE.ConeGeometry(0.02, 0.28, 4), cMat);
+  hornR.position.set(0.13, 2.38, -0.49);
+  hornR.rotation.set(-0.15, 0, -0.52);
+
+  // Asymmetric tiny pinprick eyes
+  const eyeMat = new THREE.MeshBasicMaterial({ color: 0xf5f0d5 });
+  const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.015, 6, 6), eyeMat);
+  eyeL.position.set(-0.01, 2.24, -0.66);
+  const eyeR = new THREE.Mesh(new THREE.SphereGeometry(0.023, 6, 6), eyeMat);
+  eyeR.position.set(0.09, 2.19, -0.65);
+
+  // Long double-jointed arms with splayed claws reaching near the carpet
+  const cArmL = new THREE.Group();
+  cArmL.position.set(-0.24, 1.84, -0.22);
+  const uArmL = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.022, 0.82, 5), cMat);
+  uArmL.position.set(-0.06, -0.38, -0.06);
+  uArmL.rotation.z = 0.16;
+  const fArmL = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.014, 0.88, 5), cMat);
+  fArmL.position.set(-0.12, -1.16, -0.18);
+  fArmL.rotation.x = -0.22;
+  for (let c = -1; c <= 1; c++) {
+    const claw = new THREE.Mesh(new THREE.ConeGeometry(0.01, 0.18, 4), cMat);
+    claw.position.set(-0.12 + c * 0.03, -1.62, -0.28);
+    claw.rotation.x = Math.PI + 0.35;
+    cArmL.add(claw);
+  }
+  cArmL.add(uArmL, fArmL);
+
+  const cArmR = new THREE.Group();
+  cArmR.position.set(0.24, 1.84, -0.22);
+  const uArmR = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.022, 0.86, 5), cMat);
+  uArmR.position.set(0.06, -0.4, -0.04);
+  uArmR.rotation.z = -0.18;
+  const fArmR = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.014, 0.92, 5), cMat);
+  fArmR.position.set(0.14, -1.2, -0.16);
+  fArmR.rotation.x = -0.18;
+  for (let c = -1; c <= 1; c++) {
+    const claw = new THREE.Mesh(new THREE.ConeGeometry(0.01, 0.18, 4), cMat);
+    claw.position.set(0.14 + c * 0.03, -1.68, -0.26);
+    claw.rotation.x = Math.PI + 0.35;
+    cArmR.add(claw);
+  }
+  cArmR.add(uArmR, fArmR);
+
+  // Bent digitigrade legs
+  const cLegL = new THREE.Group();
+  const thighL = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.034, 0.62, 6), cMat);
+  thighL.position.set(-0.12, 0.82, -0.06);
+  thighL.rotation.x = -0.22;
+  const shinL = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.02, 0.64, 6), cMat);
+  shinL.position.set(-0.12, 0.31, 0.02);
+  shinL.rotation.x = 0.24;
+  cLegL.add(thighL, shinL);
+
+  const cLegR = new THREE.Group();
+  const thighR = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.034, 0.62, 6), cMat);
+  thighR.position.set(0.12, 0.82, 0.04);
+  thighR.rotation.x = -0.18;
+  const shinR = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.02, 0.64, 6), cMat);
+  shinR.position.set(0.12, 0.31, 0.06);
+  shinR.rotation.x = 0.2;
+  cLegR.add(thighR, shinR);
+
+  creatureGroup.add(
+    cPelvis, cSpine, cChest, cNeck, cHead, cJaw,
+    hornL, hornR, eyeL, eyeR, cArmL, cArmR, cLegL, cLegR
+  );
   creatureGroup.visible = false;
   scene.add(creatureGroup);
 
@@ -972,6 +1051,18 @@ window.initRoom1 = function (ctx) {
     isClimbing() {
       return isClimbingRope || isFallingFromRope;
     },
+    triggerCreatureDash() {
+      if (creatureDone || creatureFinishing) return;
+      dashStartX = creatureGroup.visible ? creatureGroup.position.x : 18.8;
+      dashStartZ = creatureGroup.visible ? creatureGroup.position.z : 14.5;
+      dashDuration = 0.72;
+      creatureArmed = false;
+      creatureFinishing = true;
+      creatureFinishTimer = 0;
+      creatureGroup.visible = true;
+      playCreatureGlimpseSfx();
+      if (typeof onCreatureDash === 'function') onCreatureDash();
+    },
     renderPortal(renderer) {
       const prevTarget = renderer.getRenderTarget();
 
@@ -1062,6 +1153,9 @@ window.initRoom1 = function (ctx) {
         camera.position.x = HATCH_WORLD_X;
         camera.position.z = 21.45;
         if (creatureArmed && !creatureDone && !creatureFinishing) {
+          dashStartX = 23.7;
+          dashStartZ = 10.5;
+          dashDuration = 0.28;
           creatureFinishing = true;
           creatureFinishTimer = 0;
           playCreatureGlimpseSfx();
@@ -1191,15 +1285,23 @@ window.initRoom1 = function (ctx) {
         const p = Math.max(0, Math.min(1, (28.5 - playerTunnelZ) / (28.5 - 21.85)));
         creatureGroup.position.x = 18.8 + p * (23.7 - 18.8);
         creatureGroup.position.z = 14.5 + p * (10.5 - 14.5);
-        creatureGroup.position.y = Math.abs(Math.sin(p * Math.PI * 6)) * 0.08;
+        creatureGroup.position.y = Math.abs(Math.sin(p * Math.PI * 6)) * 0.1;
         creatureGroup.rotation.y = -0.68;
-        cSpine.rotation.z = Math.sin(tSec * 7.5) * 0.06;
-        cHead.rotation.z = Math.cos(tSec * 6.0) * 0.08;
+        cSpine.rotation.z = Math.sin(tSec * 9.5) * 0.09;
+        cHead.rotation.z = 0.24 + Math.cos(tSec * 13.0) * 0.16;
+        cArmL.rotation.x = Math.sin(tSec * 8.0) * 0.18;
+        cArmR.rotation.x = -Math.sin(tSec * 8.0) * 0.18;
       } else if (creatureFinishing && !creatureDone) {
         creatureFinishTimer += dt;
-        const fp = Math.min(1, creatureFinishTimer / 0.28);
-        creatureGroup.position.x = 23.7 + fp * 0.45;
-        creatureGroup.position.z = 10.5 - fp * 0.75;
+        const fp = Math.min(1, creatureFinishTimer / dashDuration);
+        creatureGroup.position.x = dashStartX + fp * (24.3 - dashStartX);
+        creatureGroup.position.z = dashStartZ + fp * (9.6 - dashStartZ);
+        creatureGroup.position.y = Math.abs(Math.sin(fp * Math.PI * 9)) * 0.22;
+        creatureGroup.rotation.y = Math.atan2(-(24.3 - dashStartX), -(9.6 - dashStartZ));
+        cSpine.rotation.z = Math.sin(tSec * 28) * 0.18;
+        cHead.rotation.z = Math.cos(tSec * 36) * 0.32;
+        cArmL.rotation.x = Math.sin(tSec * 32) * 0.65;
+        cArmR.rotation.x = -Math.sin(tSec * 32) * 0.65;
         if (fp >= 1) {
           creatureDone = true;
           creatureFinishing = false;
