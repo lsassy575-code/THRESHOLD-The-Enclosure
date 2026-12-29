@@ -1,5 +1,5 @@
 // room1.js — Seamless Room 01 module ("The Enclosure")
-// Live 3D RenderTarget portal + full procedural SFX + endless re-springable trap loop
+// Two-way live 3D RenderTarget portal + full procedural SFX + endless re-springable trap loop
 window.initRoom1 = function (ctx) {
   const { scene, makeWoodTexture, playCreak, playSlamTrap, playRadioChatter, audioCtx, isMuted } = ctx;
 
@@ -145,6 +145,22 @@ window.initRoom1 = function (ctx) {
   hatchRecess.rotation.y = Math.PI;
   hatchRecess.position.set(HATCH_WORLD_X, 0.62, HATCH_WORLD_Z - 0.02);
   scene.add(hatchRecess);
+
+  // ---------------------------------------------------------------------------
+  // Exit Portal at the back of the tunnel (looks back into the main yellow maze)
+  // ---------------------------------------------------------------------------
+  const exitPortalRT = new THREE.WebGLRenderTarget(512, 512);
+  const exitPortalCam = new THREE.PerspectiveCamera(72, tunnelW / tunnelH, 0.1, 40);
+  exitPortalCam.position.set(HATCH_WORLD_X, 0.78, HATCH_WORLD_Z - 0.15);
+  exitPortalCam.lookAt(HATCH_WORLD_X, 0.9, HATCH_WORLD_Z - 10);
+
+  const tunnelExitPortal = new THREE.Mesh(
+    new THREE.PlaneGeometry(tunnelW, tunnelH),
+    new THREE.MeshBasicMaterial({ map: exitPortalRT.texture })
+  );
+  // Positioned at the start of the tunnel, facing +Z (toward Room 1)
+  tunnelExitPortal.position.set(TUNNEL_ORIGIN_X, tunnelH / 2, TUNNEL_ORIGIN_Z - 0.38);
+  scene.add(tunnelExitPortal);
 
   const frameBarH = new THREE.BoxGeometry(1.38, 0.12, 0.14);
   const frameBarV = new THREE.BoxGeometry(0.12, 1.34, 0.14);
@@ -354,12 +370,24 @@ window.initRoom1 = function (ctx) {
   return {
     interactables: [hatchDoor, hatchKnob, trapDoorMesh, trapDoorBar],
     renderPortal(renderer) {
-      if (!hatchOpen) return;
+      if (!hatchOpen) {
+        tunnelExitPortal.visible = false;
+        return;
+      }
+
+      // 1) Front portal (in maze -> looking into Room 1 tunnel)
       hatchRecess.visible = false;
       renderer.setRenderTarget(portalRT);
       renderer.render(scene, portalCam);
-      renderer.setRenderTarget(null);
       hatchRecess.visible = true;
+
+      // 2) Exit portal (in Room 1 tunnel -> looking back into yellow maze)
+      tunnelExitPortal.visible = false;
+      renderer.setRenderTarget(exitPortalRT);
+      renderer.render(scene, exitPortalCam);
+      tunnelExitPortal.visible = true;
+
+      renderer.setRenderTarget(null);
     },
     isHatchOpenAndCrouchedAtDoor(x, z, isCrouching) {
       return hatchOpen && isCrouching && Math.abs(x - HATCH_WORLD_X) < 0.65 && z > 21.0 && z < 23.0;
