@@ -35,12 +35,15 @@ window.initRoom2 = function (ctx) {
   // ---------------------------------------------------------------------------
   // Door 2 Entrance + Live 3D RenderTarget Portal into Room 02
   // ---------------------------------------------------------------------------
-  const door2PortalRT = new THREE.WebGLRenderTarget(512, 512);
-  const door2PortalCam = new THREE.PerspectiveCamera(68, 1.36 / 2.38, 0.1, 45);
-  door2PortalCam.position.set(ROOM2_CX, 1.35, ROOM2_START_Z + 1.0);
-  door2PortalCam.lookAt(ROOM2_CX, 1.25, ROOM2_START_Z + 18.0);
+  const door2PortalRT = new THREE.WebGLRenderTarget(1024, 1024);
+  const door2PortalCam = new THREE.PerspectiveCamera(88, 1.36 / 2.38, 0.1, 60);
+  door2PortalCam.position.set(ROOM2_CX, 1.45, ROOM2_START_Z + 0.4);
+  door2PortalCam.lookAt(ROOM2_CX, 1.15, ROOM2_START_Z + 12.0);
 
-  const door2PortalMat = new THREE.MeshBasicMaterial({ map: door2PortalRT.texture });
+  const door2PortalMat = new THREE.MeshBasicMaterial({
+    map: door2PortalRT.texture,
+    color: 0xb5ab8e
+  });
   const door2Recess = new THREE.Mesh(
     new THREE.PlaneGeometry(1.36, 2.38),
     door2PortalMat
@@ -96,9 +99,9 @@ window.initRoom2 = function (ctx) {
   hWallFront.position.set(ROOM2_CX, HALL_H / 2, ROOM2_START_Z);
   scene.add(hFloor, hCeil, hWallL, hWallR, hWallBack, hWallFront);
 
-  // Subtle eerie corridor lights
-  [ROOM2_START_Z + 5, ROOM2_START_Z + 13, ROOM2_START_Z + 21].forEach((lz) => {
-    const l = new THREE.PointLight(0xd9cfa2, 1.15, 14, 1.3);
+  // Subtle eerie corridor lights (offset past the portal sightline)
+  [ROOM2_START_Z + 7.5, ROOM2_START_Z + 14.5, ROOM2_START_Z + 22.0].forEach((lz) => {
+    const l = new THREE.PointLight(0xd9cfa2, 1.0, 14, 1.3);
     l.position.set(ROOM2_CX, HALL_H - 0.35, lz);
     scene.add(l);
   });
@@ -220,10 +223,12 @@ window.initRoom2 = function (ctx) {
         return;
       }
       door2Recess.visible = false;
+      const prevTarget = renderer.getRenderTarget();
       renderer.setRenderTarget(door2PortalRT);
+      renderer.clear();
       renderer.render(scene, door2PortalCam);
       door2Recess.visible = true;
-      renderer.setRenderTarget(null);
+      renderer.setRenderTarget(prevTarget);
     },
     revealFootprints() {
       footprintsRevealed = true;
