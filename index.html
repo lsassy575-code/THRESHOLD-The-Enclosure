@@ -148,7 +148,7 @@
   <div class="subtitle">Sector 00 &mdash; Transitional Space</div>
   <div style="margin-bottom: 16px;">
     <label for="player-tag" style="display:block; font-size:11px; letter-spacing:0.2em; opacity:0.75; margin-bottom:6px;">
-      3-LETTER TAG (UNIQUE &bull; LOGGED EACH RUN)
+      3-LETTER TAG (UNIQUE PROFILE &bull; BEST RUN)
     </label>
     <input id="player-tag" type="text" maxlength="3" placeholder="SJB" autocomplete="off" spellcheck="false" />
     <div id="tag-error"></div>
@@ -187,7 +187,7 @@
 
   function getSavedScoreId() {
     try {
-      const saved = JSON.parse(localStorage.getItem('threshold_last_score') || 'null');
+      const saved = JSON.parse(localStorage.getItem('threshold_profile') || 'null');
       return saved && saved.id ? saved.id : null;
     } catch (_) {
       return null;
@@ -273,7 +273,7 @@
       rankEl.textContent = myIdx >= 0 ? `YOU: #${myIdx + 1} / ${rows.length}` : `${rows.length} RUNS`;
 
       rowsEl.innerHTML = rows.slice(0, 10).map((r, i) => {
-        const label = r.tag ? `${r.tag}-${r.id}` : r.subject_code;
+        const label = r.tag ? r.tag : r.subject_code;
         const isMe = myId !== null && r.id === myId;
         const color = isMe ? 'color:#ffd166; font-weight:bold;' : '';
         return `<div style="display:flex; justify-content:space-between; ${color}">
