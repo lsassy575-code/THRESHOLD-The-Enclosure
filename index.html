@@ -31,6 +31,7 @@
     transition: transform 0.1s, background 0.1s;
   }
   #crosshair.interactive { transform: scale(1.8); background: rgba(255, 210, 110, 0.95); }
+  #crosshair.chalk { transform: scale(1.4); background: rgba(245, 244, 235, 0.95); }
   #prompt {
     position: fixed; top: 56%; left: 50%; transform: translateX(-50%);
     font-size: 12px; letter-spacing: 0.18em; color: #f5e6a3;
@@ -66,7 +67,7 @@
     padding: 13px 38px; cursor: pointer; transition: background 0.2s, color 0.2s;
   }
   #enter-btn:hover { background: #d6c67d; color: #12100a; }
-  .controls-hint { margin-top: 28px; font-size: 11px; letter-spacing: 0.1em; opacity: 0.6; line-height: 1.9; max-width: 480px; }
+  .controls-hint { margin-top: 28px; font-size: 11px; letter-spacing: 0.1em; opacity: 0.6; line-height: 1.9; max-width: 520px; }
   #touch-controls { position: fixed; inset: 0; z-index: 20; pointer-events: none; display: none; }
   #touch-controls.visible { display: block; }
   #look-zone { position: fixed; top: 0; right: 0; width: 56%; height: 100%; pointer-events: auto; }
@@ -95,6 +96,7 @@
   .action-btn.active { background: rgba(220, 204, 130, 0.35); border-color: rgba(245, 232, 165, 0.95); }
   #sprint-btn { bottom: max(36px, env(safe-area-inset-bottom)); }
   #crouch-btn { bottom: max(114px, calc(env(safe-area-inset-bottom) + 78px)); }
+  #chalk-btn { bottom: max(192px, calc(env(safe-area-inset-bottom) + 156px)); }
 </style>
 </head>
 <body>
@@ -122,6 +124,7 @@
     <div class="dpad-btn" data-dir="down">&#9660;</div>
     <div class="dpad-spacer"></div>
   </div>
+  <button class="action-btn" id="chalk-btn">CHALK</button>
   <button class="action-btn" id="crouch-btn">CROUCH</button>
   <button class="action-btn" id="sprint-btn">RUN</button>
 </div>
@@ -131,13 +134,14 @@
   <div class="subtitle">Sector 00 &mdash; Transitional Space</div>
   <button id="enter-btn">ENTER</button>
   <div class="controls-hint">
-    PC: WASD to move &bull; Shift to sprint &bull; C to crouch &bull; Click to interact &bull; Mouse to look<br />
-    Mobile: D-pad (left) &bull; Drag to look (right) &bull; Tap doors &bull; RUN / CROUCH toggles
+    PC: WASD to move &bull; Shift to sprint &bull; C to crouch &bull; Click to interact &bull; Hold LMB close to walls/floor for chalk<br />
+    Mobile: D-pad (left) &bull; Drag to look (right) &bull; Tap doors &bull; CHALK / CROUCH / RUN toggles
   </div>
 </div>
 
 <script src="https://unpkg.com/three@0.160.0/build/three.min.js"></script>
 <script src="room1.js"></script>
+<script src="room2.js"></script>
 <script>
 (() => {
   const isTouchDevice = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
@@ -153,7 +157,11 @@
   const WALK_SPEED = 3.6;
   const SPRINT_SPEED = 6.2;
   const CROUCH_SPEED = 1.9;
+  const CHALK_MAX_DIST = 2.4;
+  const CHALK_MAX_MARKS = 1200;
   let isCrouching = false;
+  let chalkMode = false;
+  let mouseDown = false;
 
   const MAP = [
     [1,1,1,1,1,1,1,1,1,1,1,1],
@@ -240,6 +248,22 @@
     return tex;
   }
 
+  function makeChalkTexture() {
+    const c = document.createElement('canvas'); c.width = 64; c.height = 64;
+    const ctx = c.getContext('2d');
+    const g = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+    g.addColorStop(0, 'rgba(248, 246, 232, 0.92)');
+    g.addColorStop(0.55, 'rgba(240, 236, 215, 0.55)');
+    g.addColorStop(1, 'rgba(240, 236, 215, 0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 64, 64);
+    for (let i = 0; i < 40; i++) {
+      ctx.fillStyle = 'rgba(255,255,255,0.45)';
+      ctx.fillRect(10 + Math.random() * 44, 10 + Math.random() * 44, 2, 2);
+    }
+    return new THREE.CanvasTexture(c);
+  }
+
   let audioCtx = null, humGain = null, buzzGain = null;
   function initAudio() {
     if (audioCtx) { if (audioCtx.state === 'suspended') audioCtx.resume(); return; }
@@ -313,6 +337,28 @@
     s.connect(bp); bp.connect(g); g.connect(audioCtx.destination); s.start(now);
   }
 
+  let lastChalkSfx = 0;
+  function playChalkScrape() {
+    if (!audioCtx || isMuted) return;
+    const now = audioCtx.currentTime;
+    if (now - lastChalkSfx < 0.045) return;
+    lastChalkSfx = now;
+    const len = Math.floor(audioCtx.sampleRate * 0.06);
+    const buf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+    const src = audioCtx.createBufferSource(); src.buffer = buf;
+    const bp = audioCtx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 2800 + Math.random() * 900;
+    bp.Q.value = 2.4;
+    const g = audioCtx.createGain();
+    g.gain.setValueAtTime(0.045, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+    src.connect(bp); bp.connect(g); g.connect(audioCtx.destination);
+    src.start(now);
+  }
+
   const canvas = document.getElementById('game-canvas');
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -342,12 +388,14 @@
   const wallMat = new THREE.MeshStandardMaterial({ map: makeWallpaperTexture(), roughness: 0.85, metalness: 0.05 });
   const panelGeo = new THREE.PlaneGeometry(1.6, 0.65);
   const lights = [];
+  const drawableSurfaces = [floor];
 
   for (let z = 0; z < MAP.length; z++) {
     for (let x = 0; x < MAP[z].length; x++) {
       const wx = x * TILE_SIZE, wz = z * TILE_SIZE;
       if (MAP[z][x] === 1) {
         const wall = new THREE.Mesh(wallGeo, wallMat); wall.position.set(wx, WALL_HEIGHT / 2, wz); scene.add(wall);
+        drawableSurfaces.push(wall);
       } else if ((x + z) % 2 === 0) {
         const isFlicker = (x === 3 && z === 5) || (x === 7 && z === 4) || (x === 5 && z === 8);
         const panelMat = new THREE.MeshBasicMaterial({ color: 0xf7f1c6 });
@@ -360,6 +408,54 @@
     }
   }
 
+  // Chalk drawing pool
+  const chalkMat = new THREE.MeshBasicMaterial({
+    map: makeChalkTexture(),
+    transparent: true,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2
+  });
+  const chalkGeo = new THREE.PlaneGeometry(0.14, 0.14);
+  const chalkMarks = [];
+  let lastChalkPos = new THREE.Vector3();
+
+  function stampChalk(sx = null, sy = null) {
+    const v = sx !== null
+      ? new THREE.Vector2((sx / window.innerWidth) * 2 - 1, -(sy / window.innerHeight) * 2 + 1)
+      : centerVec;
+    raycaster.setFromCamera(v, camera);
+    const hits = raycaster.intersectObjects(drawableSurfaces, false);
+    if (hits.length === 0 || hits[0].distance > CHALK_MAX_DIST) return;
+    const hit = hits[0];
+    if (chalkMarks.length > 0 && hit.point.distanceTo(lastChalkPos) < 0.035) return;
+
+    const normal = hit.face.normal.clone().transformDirection(hit.object.matrixWorld);
+    const pos = hit.point.clone().addScaledVector(normal, 0.012);
+    const m = new THREE.Mesh(chalkGeo, chalkMat);
+    m.position.copy(pos);
+    m.lookAt(pos.clone().add(normal));
+    m.rotation.z = Math.random() * Math.PI * 2;
+    scene.add(m);
+    chalkMarks.push(m);
+    if (chalkMarks.length > CHALK_MAX_MARKS) {
+      const old = chalkMarks.shift();
+      scene.remove(old);
+    }
+    lastChalkPos.copy(hit.point);
+    playChalkScrape();
+  }
+
+  // Initialize Room 2 (if loaded) before Room 1 so Room 1 can trigger creature footprints
+  const room2 = window.initRoom2 ? window.initRoom2({
+    scene,
+    makeWoodTexture,
+    playCreak,
+    playSlamTrap,
+    get audioCtx() { return audioCtx; },
+    isMuted: () => isMuted
+  }) : null;
+
   // Initialize seamless Room 1 right inside the same 3D scene
   const room1 = window.initRoom1({
     scene,
@@ -368,17 +464,20 @@
     playSlamTrap,
     playRadioChatter,
     get audioCtx() { return audioCtx; },
-    isMuted: () => isMuted
+    isMuted: () => isMuted,
+    onCreatureDash: () => { if (room2 && room2.revealFootprints) room2.revealFootprints(); }
   });
 
   function isWallAtMaze(x, z) {
     if (room1.isHatchOpenAndCrouchedAtDoor(x, z, isCrouching)) return false;
+    if (room2 && room2.isDoorOpenAt && room2.isDoorOpenAt(x, z)) return false;
     const gx = Math.round(x / TILE_SIZE), gz = Math.round(z / TILE_SIZE);
     if (gz < 0 || gz >= MAP.length || gx < 0 || gx >= MAP[0].length) return true;
     return MAP[gz][gx] === 1;
   }
 
   function canMoveTo(x, z) {
+    if (room2 && x > 120) return room2.checkRoomCollision(x, z, PLAYER_RADIUS, isCrouching);
     if (x > 65) return room1.checkRoomCollision(x, z, PLAYER_RADIUS, isCrouching);
     return !isWallAtMaze(x - PLAYER_RADIUS, z - PLAYER_RADIUS) &&
            !isWallAtMaze(x + PLAYER_RADIUS, z - PLAYER_RADIUS) &&
@@ -391,30 +490,56 @@
   const promptEl = document.getElementById('prompt');
   const crosshair = document.getElementById('crosshair');
 
+  function getAllInteractables() {
+    return room2 ? room1.interactables.concat(room2.interactables) : room1.interactables;
+  }
+
   function getTargetInteractable(sx = null, sy = null) {
     const v = sx !== null ? new THREE.Vector2((sx / window.innerWidth) * 2 - 1, -(sy / window.innerHeight) * 2 + 1) : centerVec;
     raycaster.setFromCamera(v, camera);
-    const hits = raycaster.intersectObjects(room1.interactables, false);
-    return (hits.length > 0 && hits[0].distance < 3.4) ? hits[0].object.userData.interact : null;
+    const hits = raycaster.intersectObjects(getAllInteractables(), false);
+    if (hits.length === 0 || hits[0].distance >= 3.4) return null;
+    return { type: hits[0].object.userData.interact, source: hits[0].object.userData.room || 'room1' };
   }
 
-  window.addEventListener('mousedown', () => {
-    if (!isPlaying || touchEnabled || document.pointerLockElement !== canvas) return;
-    const t = getTargetInteractable();
-    if (t) room1.triggerInteract(t);
+  window.addEventListener('mousedown', (e) => {
+    if (e.button !== 0 || !isPlaying || touchEnabled || document.pointerLockElement !== canvas) return;
+    mouseDown = true;
+    const hit = getTargetInteractable();
+    if (hit) {
+      if (hit.source === 'room2' && room2) room2.triggerInteract(hit.type);
+      else room1.triggerInteract(hit.type);
+    } else {
+      stampChalk();
+    }
   });
+  window.addEventListener('mouseup', () => { mouseDown = false; });
+
   window.addEventListener('touchstart', (e) => {
     if (!isPlaying || !touchEnabled || e.target.closest('#dpad, .action-btn, .hud-btn')) return;
     const touch = e.changedTouches[0];
-    const t = getTargetInteractable(touch.clientX, touch.clientY);
-    if (t) room1.triggerInteract(t);
+    if (chalkMode) {
+      stampChalk(touch.clientX, touch.clientY);
+      return;
+    }
+    const hit = getTargetInteractable(touch.clientX, touch.clientY);
+    if (hit) {
+      if (hit.source === 'room2' && room2) room2.triggerInteract(hit.type);
+      else room1.triggerInteract(hit.type);
+    }
   }, { passive: true });
 
   const keys = { up: false, down: false, left: false, right: false, sprint: false };
   const touchMove = { up: false, down: false, left: false, right: false };
   let touchSprint = false;
   const crouchBtn = document.getElementById('crouch-btn');
+  const chalkBtn = document.getElementById('chalk-btn');
   function toggleCrouch() { isCrouching = !isCrouching; crouchBtn.classList.toggle('active', isCrouching); }
+  function toggleChalk() {
+    chalkMode = !chalkMode;
+    chalkBtn.classList.toggle('active', chalkMode);
+    crosshair.classList.toggle('chalk', chalkMode);
+  }
 
   window.addEventListener('keydown', (e) => {
     if (e.code === 'KeyW' || e.code === 'ArrowUp') keys.up = true;
@@ -435,6 +560,7 @@
     if (document.pointerLockElement !== canvas) return;
     yaw -= e.movementX * 0.0022;
     pitch = Math.max(-Math.PI / 2.2, Math.min(Math.PI / 2.2, pitch - e.movementY * 0.0022));
+    if (mouseDown && isPlaying) stampChalk();
   });
 
   const overlay = document.getElementById('overlay'), enterBtn = document.getElementById('enter-btn');
@@ -448,7 +574,7 @@
   });
   document.addEventListener('pointerlockchange', () => {
     if (!touchEnabled && document.pointerLockElement !== canvas && isPlaying) {
-      isPlaying = false; overlay.style.display = 'flex'; crosshair.style.display = 'none';
+      isPlaying = false; mouseDown = false; overlay.style.display = 'flex'; crosshair.style.display = 'none';
       enterBtn.textContent = 'RESUME'; updateTouchUI();
     }
   });
@@ -475,13 +601,32 @@
 
   const lookZone = document.getElementById('look-zone');
   let lookId = null, lx = 0, ly = 0;
-  lookZone.addEventListener('touchstart', (e) => { e.preventDefault(); if (lookId !== null) return; lookId = e.changedTouches[0].identifier; lx = e.changedTouches[0].clientX; ly = e.changedTouches[0].clientY; }, { passive: false });
-  lookZone.addEventListener('touchmove', (e) => { e.preventDefault(); for (const t of e.changedTouches) if (t.identifier === lookId) { yaw -= (t.clientX - lx) * 0.0045; pitch = Math.max(-Math.PI / 2.2, Math.min(Math.PI / 2.2, pitch - (t.clientY - ly) * 0.0045)); lx = t.clientX; ly = t.clientY; break; } }, { passive: false });
+  lookZone.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    if (lookId !== null) return;
+    const t = e.changedTouches[0];
+    lookId = t.identifier; lx = t.clientX; ly = t.clientY;
+    if (chalkMode) stampChalk(t.clientX, t.clientY);
+  }, { passive: false });
+  lookZone.addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    for (const t of e.changedTouches) if (t.identifier === lookId) {
+      if (chalkMode) {
+        stampChalk(t.clientX, t.clientY);
+      } else {
+        yaw -= (t.clientX - lx) * 0.0045;
+        pitch = Math.max(-Math.PI / 2.2, Math.min(Math.PI / 2.2, pitch - (t.clientY - ly) * 0.0045));
+      }
+      lx = t.clientX; ly = t.clientY;
+      break;
+    }
+  }, { passive: false });
   lookZone.addEventListener('touchend', (e) => { for (const t of e.changedTouches) if (t.identifier === lookId) { lookId = null; break; } });
   lookZone.addEventListener('touchcancel', (e) => { for (const t of e.changedTouches) if (t.identifier === lookId) { lookId = null; break; } });
 
   sprintBtn.addEventListener('touchstart', (e) => { e.preventDefault(); touchSprint = !touchSprint; sprintBtn.classList.toggle('active', touchSprint); }, { passive: false });
   crouchBtn.addEventListener('touchstart', (e) => { e.preventDefault(); toggleCrouch(); }, { passive: false });
+  chalkBtn.addEventListener('touchstart', (e) => { e.preventDefault(); toggleChalk(); }, { passive: false });
   window.addEventListener('resize', () => { camera.aspect = window.innerWidth / window.innerHeight; camera.updateProjectionMatrix(); renderer.setSize(window.innerWidth, window.innerHeight); });
 
   let lastTime = performance.now(), bobTimer = 0, lastStepSin = 0, currentHeight = STAND_HEIGHT;
@@ -499,14 +644,17 @@
     }
 
     room1.update(dt, tSec, buzzGain);
+    if (room2 && room2.update) room2.update(dt, tSec);
 
     if (isPlaying) {
       room1.handleTransition(camera, isCrouching);
+      if (room2 && room2.handleTransition) room2.handleTransition(camera, isCrouching);
+
       const forward = (keys.up || touchMove.up ? 1 : 0) - (keys.down || touchMove.down ? 1 : 0);
       const strafe = (keys.right || touchMove.right ? 1 : 0) - (keys.left || touchMove.left ? 1 : 0);
       const sprinting = !isCrouching && (keys.sprint || touchSprint);
       const speed = isCrouching ? CROUCH_SPEED : (sprinting ? SPRINT_SPEED : WALK_SPEED);
-      const inTunnel = camera.position.x > 65 && camera.position.z < 28.9;
+      const inTunnel = camera.position.x > 65 && camera.position.x < 120 && camera.position.z < 28.9;
       currentHeight += ((inTunnel ? CROUCH_HEIGHT : (isCrouching ? CROUCH_HEIGHT : STAND_HEIGHT)) - currentHeight) * Math.min(1, dt * 10);
 
       if (forward !== 0 || strafe !== 0) {
@@ -525,9 +673,11 @@
       }
       camera.rotation.y = yaw; camera.rotation.x = pitch;
 
-      const target = getTargetInteractable();
-      crosshair.classList.toggle('interactive', !!target);
-      const msg = room1.getPrompt(target);
+      const hit = getTargetInteractable();
+      crosshair.classList.toggle('interactive', !!hit);
+      let msg = '';
+      if (hit && hit.source === 'room2' && room2) msg = room2.getPrompt(hit.type);
+      else msg = room1.getPrompt(hit ? hit.type : null);
       if (msg) { promptEl.textContent = msg; promptEl.classList.add('visible'); }
       else { promptEl.classList.remove('visible'); }
     }
