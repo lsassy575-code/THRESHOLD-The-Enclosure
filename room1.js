@@ -4,16 +4,18 @@ window.initRoom1 = function (ctx) {
 
   const HATCH_WORLD_X = 20;
   const HATCH_WORLD_Z = 22.0;
-  const TUNNEL_ORIGIN_X = 80;
-  const TUNNEL_ORIGIN_Z = 22.0;
-  const RITUAL_CX = 80;
+
+  // Real tunnel & enclosure placed directly behind the hatch opening (NO teleporting, NO fake peek box)
+  const TUNNEL_ORIGIN_X = HATCH_WORLD_X;
+  const TUNNEL_ORIGIN_Z = HATCH_WORLD_Z;
+  const RITUAL_CX = HATCH_WORLD_X;
   const RITUAL_CZ = 34.0;
   const INNER_FENCE_R = 2.6;
   const OUTER_FENCE_R = 4.05;
   const ROOM_WALL_R = 6.2;
-  const tunnelW = 1.65;
+  const tunnelW = 1.24;
   const tunnelH = 1.28;
-  const tunnelLen = 7.6;
+  const tunnelLen = 8.4;
 
   // Set to 1.0 for the real slow-burn wait (~3 mins to start dying, ~6.5 mins total).
   // Set to 20.0 temporarily to test the full sequence in ~20 seconds!
@@ -23,9 +25,6 @@ window.initRoom1 = function (ctx) {
   let hatchAngle = 0;
   let hatchTargetAngle = 0;
 
-  // Negative Y-rotation swings the door INWARD (+Z) across the narrow ring corridor
-  // toward the inner fence, leaving the tunnel entrance behind it completely clear.
-  // Pushing it swings it to 0, sealing the outer entrance gap behind you.
   const DOOR_OPEN_ANGLE = -Math.PI * 0.48;
   const DOOR_SEALED_ANGLE = 0;
   let trapDoorClosed = false;
@@ -34,7 +33,7 @@ window.initRoom1 = function (ctx) {
 
   let playerInsideRing = false;
   let trappedElapsed = 0;
-  let cyclePhase = 'alive'; // alive | dying_side | dying_back | swarm | disperse | hazmat | done
+  let cyclePhase = 'alive';
   let radioBeepTimer = 0;
   let messageText = '';
   let messageTimer = 0;
@@ -43,26 +42,8 @@ window.initRoom1 = function (ctx) {
   const darkWoodMat = new THREE.MeshStandardMaterial({ map: makeWoodTexture('#332415'), roughness: 0.95 });
 
   // ---------------------------------------------------------------------------
-  // Hatch in the First Room Wall + Real 3D Tunnel Hallway Behind Opening
+  // Hatch Frame & Door in the First Room Wall
   // ---------------------------------------------------------------------------
-  const pDepth = 4.2, pW = 1.24, pH = 1.28;
-  const pMat = new THREE.MeshStandardMaterial({ map: makeWoodTexture('#3b311f'), roughness: 0.98 });
-  const pFloor = new THREE.Mesh(new THREE.PlaneGeometry(pW, pDepth), pMat);
-  pFloor.rotation.x = -Math.PI / 2;
-  pFloor.position.set(HATCH_WORLD_X, 0.02, HATCH_WORLD_Z + pDepth / 2);
-  const pCeil = new THREE.Mesh(new THREE.PlaneGeometry(pW, pDepth), pMat);
-  pCeil.rotation.x = Math.PI / 2;
-  pCeil.position.set(HATCH_WORLD_X, pH, HATCH_WORLD_Z + pDepth / 2);
-  const pLeft = new THREE.Mesh(new THREE.PlaneGeometry(pDepth, pH), pMat);
-  pLeft.rotation.y = Math.PI / 2;
-  pLeft.position.set(HATCH_WORLD_X - pW / 2, pH / 2, HATCH_WORLD_Z + pDepth / 2);
-  const pRight = new THREE.Mesh(new THREE.PlaneGeometry(pDepth, pH), pMat);
-  pRight.rotation.y = -Math.PI / 2;
-  pRight.position.set(HATCH_WORLD_X + pW / 2, pH / 2, HATCH_WORLD_Z + pDepth / 2);
-  const pLight = new THREE.PointLight(0xffd28a, 1.5, 6.5, 1.5);
-  pLight.position.set(HATCH_WORLD_X, pH * 0.65, HATCH_WORLD_Z + pDepth - 0.5);
-  scene.add(pFloor, pCeil, pLeft, pRight, pLight);
-
   const frameBarH = new THREE.BoxGeometry(1.38, 0.12, 0.14);
   const frameBarV = new THREE.BoxGeometry(0.12, 1.34, 0.14);
   const fTop = new THREE.Mesh(frameBarH, darkWoodMat); fTop.position.set(HATCH_WORLD_X, 1.27, HATCH_WORLD_Z - 0.05);
@@ -86,21 +67,21 @@ window.initRoom1 = function (ctx) {
   scene.add(hatchPivot);
 
   // ---------------------------------------------------------------------------
-  // Crouch Tunnel & Medieval Two-Fence Enclosure
+  // Real Crouch Tunnel & Medieval Two-Fence Enclosure (attached directly behind hatch)
   // ---------------------------------------------------------------------------
   const tunnelMat = new THREE.MeshStandardMaterial({ color: 0x3b311f, roughness: 1.0 });
   const tFloor = new THREE.Mesh(new THREE.PlaneGeometry(tunnelW, tunnelLen), tunnelMat);
   tFloor.rotation.x = -Math.PI / 2;
-  tFloor.position.set(TUNNEL_ORIGIN_X, 0.01, TUNNEL_ORIGIN_Z + tunnelLen / 2 - 0.4);
+  tFloor.position.set(TUNNEL_ORIGIN_X, 0.01, TUNNEL_ORIGIN_Z + tunnelLen / 2);
   const tCeil = new THREE.Mesh(new THREE.PlaneGeometry(tunnelW, tunnelLen), tunnelMat);
   tCeil.rotation.x = Math.PI / 2;
-  tCeil.position.set(TUNNEL_ORIGIN_X, tunnelH, TUNNEL_ORIGIN_Z + tunnelLen / 2 - 0.4);
+  tCeil.position.set(TUNNEL_ORIGIN_X, tunnelH, TUNNEL_ORIGIN_Z + tunnelLen / 2);
   const tLeft = new THREE.Mesh(new THREE.PlaneGeometry(tunnelLen, tunnelH), tunnelMat);
   tLeft.rotation.y = Math.PI / 2;
-  tLeft.position.set(TUNNEL_ORIGIN_X - tunnelW / 2, tunnelH / 2, TUNNEL_ORIGIN_Z + tunnelLen / 2 - 0.4);
+  tLeft.position.set(TUNNEL_ORIGIN_X - tunnelW / 2, tunnelH / 2, TUNNEL_ORIGIN_Z + tunnelLen / 2);
   const tRight = new THREE.Mesh(new THREE.PlaneGeometry(tunnelLen, tunnelH), tunnelMat);
   tRight.rotation.y = -Math.PI / 2;
-  tRight.position.set(TUNNEL_ORIGIN_X + tunnelW / 2, tunnelH / 2, TUNNEL_ORIGIN_Z + tunnelLen / 2 - 0.4);
+  tRight.position.set(TUNNEL_ORIGIN_X + tunnelW / 2, tunnelH / 2, TUNNEL_ORIGIN_Z + tunnelLen / 2);
   scene.add(tFloor, tCeil, tLeft, tRight);
 
   const roomH = 4.6;
@@ -190,7 +171,7 @@ window.initRoom1 = function (ctx) {
     });
   }
 
-  // Overlords & Heavenly Light Rig (toggled off cleanly when the top hatch shuts)
+  // Overlords & Heavenly Light Rig
   const overlordGroup = new THREE.Group();
   overlordGroup.visible = false;
 
@@ -230,7 +211,6 @@ window.initRoom1 = function (ctx) {
   overlordGroup.add(rope);
   scene.add(overlordGroup);
 
-  // Replacement sheep sits directly in the scene so it stays visible after the top hatch shuts
   const sheep2 = buildSheep();
   sheep2.group.position.set(RITUAL_CX, 3.6, RITUAL_CZ);
   sheep2.group.visible = false;
@@ -271,7 +251,7 @@ window.initRoom1 = function (ctx) {
   return {
     interactables: [hatchDoor, hatchKnob, trapDoorMesh, trapDoorBar],
     isHatchOpenAndCrouchedAtDoor(x, z, isCrouching) {
-      return hatchOpen && isCrouching && Math.abs(x - HATCH_WORLD_X) < 0.65 && z > 21.0 && z < 23.0;
+      return hatchOpen && isCrouching && Math.abs(x - HATCH_WORLD_X) < 0.62 && z > 21.0 && z < 23.2;
     },
     checkRoomCollision(x, z, radius, isCrouching) {
       if (z < 28.9) {
@@ -289,20 +269,11 @@ window.initRoom1 = function (ctx) {
       if (playerInsideRing && !inDoorGap && dist > OUTER_FENCE_R - radius - 0.08) return false;
       return true;
     },
-    handleTransition(camera, isCrouching) {
-      if (camera.position.x < 40 && hatchOpen && isCrouching &&
-          Math.abs(camera.position.x - HATCH_WORLD_X) < 0.62 && camera.position.z > 21.82) {
-        camera.position.x = TUNNEL_ORIGIN_X;
-        camera.position.z = TUNNEL_ORIGIN_Z + 0.35;
-      } else if (camera.position.x > 65 && !trapDoorClosed && camera.position.z < 21.85) {
-        camera.position.x = HATCH_WORLD_X;
-        camera.position.z = 21.45;
-      }
-      if (camera.position.x > 65) {
-        const dist = Math.hypot(camera.position.x - RITUAL_CX, camera.position.z - RITUAL_CZ);
-        if (dist < OUTER_FENCE_R - 0.35 && dist > INNER_FENCE_R) {
-          playerInsideRing = true;
-        }
+    handleTransition(camera) {
+      // Seamless walk-through — no teleport needed! Just track when you enter the ring.
+      const dist = Math.hypot(camera.position.x - RITUAL_CX, camera.position.z - RITUAL_CZ);
+      if (camera.position.z > 28.9 && dist < OUTER_FENCE_R - 0.35 && dist > INNER_FENCE_R) {
+        playerInsideRing = true;
       }
     },
     triggerInteract(type) {
