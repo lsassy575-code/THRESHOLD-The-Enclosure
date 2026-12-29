@@ -1,6 +1,6 @@
 // room1.js — Seamless Room 01 module ("The Enclosure")
 // Two-way live 3D RenderTarget portal + double-sided FEED trap + tunnel drop-in ceiling portal
-// + live Overseer Floor (Room 4) skylight portal + climbable rope escape + tunnel-linked shadow creature
+// + live Overseer Floor (Room 4) skylight portal + auto-snap climbable rope escape + tunnel-linked shadow creature
 // + ordered Overseer release sequence + experiment stat tracking for Room 4's leaderboard
 window.initRoom1 = function (ctx) {
   const {
@@ -963,6 +963,22 @@ window.initRoom1 = function (ctx) {
     },
     handleTransition(camera, isCrouching) {
       activeCameraRef = camera;
+
+      // Auto-snap onto the rope as soon as the player walks close enough inside the inner pen
+      if (cyclePhase === 'hazmat' && playerInInnerPen && !isClimbingRope && !isFallingFromRope && !ropeSnapped && rope.visible) {
+        const distToRope = Math.hypot(camera.position.x - RITUAL_CX, camera.position.z - RITUAL_CZ);
+        if (distToRope < 1.15) {
+          isClimbingRope = true;
+          isFallingFromRope = false;
+          climbY = camera.position.y;
+          camera.position.x = RITUAL_CX;
+          camera.position.z = RITUAL_CZ + 0.35;
+          messageText = 'CLIMBING... HURRY!';
+          messageTimer = 3.0;
+          playCreak(false);
+        }
+      }
+
       if (camera.position.x > 65 && camera.position.x < 120) {
         playerTunnelZ = camera.position.z;
       }
