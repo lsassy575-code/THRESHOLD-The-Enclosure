@@ -376,6 +376,94 @@
   camera.rotation.y = yaw;
   camera.rotation.x = pitch;
 
+  // ---------------------------------------------------------------------------
+  // Player Avatar ("Sector 00 Containment Specialist" — visible inside portals)
+  // ---------------------------------------------------------------------------
+  function buildPlayerAvatar() {
+    const g = new THREE.Group();
+
+    const suitMat = new THREE.MeshStandardMaterial({ color: 0xb09f74, roughness: 0.85 });
+    const darkMat = new THREE.MeshStandardMaterial({ color: 0x22201d, roughness: 0.7, metalness: 0.25 });
+    const packMat = new THREE.MeshStandardMaterial({ color: 0x2b2f33, roughness: 0.5, metalness: 0.65 });
+    const brassMat = new THREE.MeshStandardMaterial({ color: 0xb89b4d, roughness: 0.35, metalness: 0.75 });
+    const visorMat = new THREE.MeshBasicMaterial({ color: 0x62f2ff });
+    const coreMat = new THREE.MeshBasicMaterial({ color: 0x35d6ff });
+    const warnMat = new THREE.MeshBasicMaterial({ color: 0xffa62b });
+
+    // Legs & heavy boots
+    const legL = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.72, 0.2), suitMat);
+    legL.position.set(-0.13, 0.42, 0);
+    const legR = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.72, 0.2), suitMat);
+    legR.position.set(0.13, 0.42, 0);
+    const bootL = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.16, 0.28), darkMat);
+    bootL.position.set(-0.13, 0.08, -0.03);
+    const bootR = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.16, 0.28), darkMat);
+    bootR.position.set(0.13, 0.08, -0.03);
+
+    // Torso, utility belt & diagonal chest harness
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.62, 0.28), suitMat);
+    torso.position.set(0, 1.06, 0);
+    const belt = new THREE.Mesh(new THREE.BoxGeometry(0.51, 0.09, 0.31), darkMat);
+    belt.position.set(0, 0.79, 0);
+    const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.08, 0.04), brassMat);
+    buckle.position.set(0, 0.79, -0.17);
+    const strap = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.66, 0.32), darkMat);
+    strap.position.set(0, 1.07, 0);
+    strap.rotation.z = 0.42;
+
+    // Shoulder pads & gloved arms
+    const shL = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.14, 0.26), darkMat);
+    shL.position.set(-0.31, 1.32, 0);
+    const shR = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.14, 0.26), darkMat);
+    shR.position.set(0.31, 1.32, 0);
+    const armL = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.54, 0.16), suitMat);
+    armL.position.set(-0.33, 1.02, 0);
+    const armR = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.5, 0.16), suitMat);
+    armR.position.set(0.33, 1.04, -0.06);
+    armR.rotation.x = 0.38;
+
+    // Retro Containment Wand in right hand
+    const wand = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.032, 0.56, 8), packMat);
+    wand.rotation.x = Math.PI / 2 - 0.12;
+    wand.position.set(0.34, 0.96, -0.34);
+    const wandTip = new THREE.Mesh(new THREE.SphereGeometry(0.038, 10, 10), coreMat);
+    wandTip.position.set(0.34, 1.0, -0.62);
+
+    // Helmet & glowing cyan visor
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.34, 0.34), darkMat);
+    head.position.set(0, 1.56, 0);
+    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.12, 0.05), visorMat);
+    visor.position.set(0, 1.57, -0.175);
+    const helmRidge = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.36), brassMat);
+    helmRidge.position.set(0, 1.74, 0);
+
+    // Ghostbuster-style Proton / Threshold Pack on the back (+Z)
+    const packBody = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.56, 0.22), packMat);
+    packBody.position.set(0, 1.12, 0.24);
+    const cyclotron = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.026, 8, 18), coreMat);
+    cyclotron.position.set(0, 0.98, 0.36);
+    const canister = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.38, 10), brassMat);
+    canister.position.set(-0.15, 1.24, 0.33);
+    const led1 = new THREE.Mesh(new THREE.SphereGeometry(0.022, 8, 8), warnMat);
+    led1.position.set(0.11, 1.32, 0.36);
+    const led2 = new THREE.Mesh(new THREE.SphereGeometry(0.022, 8, 8), coreMat);
+    led2.position.set(0.11, 1.24, 0.36);
+
+    g.add(
+      legL, legR, bootL, bootR,
+      torso, belt, buckle, strap,
+      shL, shR, armL, armR,
+      wand, wandTip,
+      head, visor, helmRidge,
+      packBody, cyclotron, canister, led1, led2
+    );
+
+    g.visible = false; // hidden from first-person camera; turned on for portals
+    scene.add(g);
+    return { group: g, coreMat, warnMat, cyclotron };
+  }
+  const playerAvatar = buildPlayerAvatar();
+
   scene.add(new THREE.AmbientLight(0xd9c982, 0.52));
 
   const mapW = MAP[0].length * TILE_SIZE;
@@ -700,9 +788,22 @@
       if (msg) { promptEl.textContent = msg; promptEl.classList.add('visible'); }
       else { promptEl.classList.remove('visible'); }
     }
+
+    // Sync avatar to player position, facing, crouch height, and subtle pulse
+    playerAvatar.group.position.set(camera.position.x, 0, camera.position.z);
+    playerAvatar.group.rotation.y = yaw;
+    const heightScale = Math.max(0.55, currentHeight / STAND_HEIGHT);
+    playerAvatar.group.scale.set(1, heightScale, 1);
+    playerAvatar.cyclotron.rotation.z = tSec * 1.8;
+    playerAvatar.warnMat.color.setHex(Math.sin(tSec * 6) > 0 ? 0xffa62b : 0x5c3605);
+
+    // Show yourself inside live portals, then hide before main first-person render
+    playerAvatar.group.visible = isPlaying;
     room1.renderPortal(renderer);
     if (room2 && room2.renderPortal) room2.renderPortal(renderer);
     if (room3 && room3.renderPortal) room3.renderPortal(renderer);
+    playerAvatar.group.visible = false;
+
     renderer.render(scene, camera);
   }
   updateTouchUI();
