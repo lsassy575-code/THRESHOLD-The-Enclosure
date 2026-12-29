@@ -1,0 +1,285 @@
+// room2.js — Seamless Room 02 module ("The Hall of Dead Ends")
+// Accessible from the start; creature footprints reveal after Room 1's post-sequence dash
+window.initRoom2 = function (ctx) {
+  const { scene, makeWoodTexture, playCreak } = ctx;
+
+  // Door 2 location in the main yellow maze (to the right of Room 1's hatch)
+  const DOOR2_WORLD_X = 24.0;
+  const DOOR2_WORLD_Z = 18.0;
+
+  // Isolated Room 2 coordinates
+  const ROOM2_CX = 140;
+  const ROOM2_START_Z = 20.0;
+  const HALL_W = 5.4;
+  const HALL_LEN = 26.0;
+  const HALL_H = 3.2;
+
+  let door2Open = false;
+  let door2Angle = 0;
+  let door2TargetAngle = 0;
+
+  let messageText = '';
+  let messageTimer = 0;
+  let footprintsRevealed = false;
+
+  const woodMat = new THREE.MeshStandardMaterial({ map: makeWoodTexture('#4e3824'), roughness: 0.92 });
+  const darkWoodMat = new THREE.MeshStandardMaterial({ map: makeWoodTexture('#2c1f14'), roughness: 0.96 });
+  const brickMat = new THREE.MeshStandardMaterial({ color: 0x3a2a24, roughness: 1.0 });
+  const hallWallMat = new THREE.MeshStandardMaterial({ map: makeWoodTexture('#332b20'), roughness: 0.95 });
+  const hallFloorMat = new THREE.MeshStandardMaterial({ color: 0x2a251d, roughness: 1.0 });
+
+  const interactables = [];
+
+  // ---------------------------------------------------------------------------
+  // Door 2 Entrance in the Main Maze
+  // ---------------------------------------------------------------------------
+  const door2Recess = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.36, 2.38),
+    new THREE.MeshBasicMaterial({ color: 0x0a0907 })
+  );
+  door2Recess.rotation.y = Math.PI;
+  door2Recess.position.set(DOOR2_WORLD_X, 1.19, DOOR2_WORLD_Z - 0.02);
+  scene.add(door2Recess);
+
+  const fTop = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.14, 0.16), darkWoodMat);
+  fTop.position.set(DOOR2_WORLD_X, 2.42, DOOR2_WORLD_Z - 0.05);
+  const fL = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.48, 0.16), darkWoodMat);
+  fL.position.set(DOOR2_WORLD_X - 0.73, 1.24, DOOR2_WORLD_Z - 0.05);
+  const fR = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.48, 0.16), darkWoodMat);
+  fR.position.set(DOOR2_WORLD_X + 0.73, 1.24, DOOR2_WORLD_Z - 0.05);
+  scene.add(fTop, fL, fR);
+
+  const door2Pivot = new THREE.Group();
+  door2Pivot.position.set(DOOR2_WORLD_X - 0.66, 1.19, DOOR2_WORLD_Z - 0.08);
+  const door2Mesh = new THREE.Mesh(new THREE.BoxGeometry(1.32, 2.32, 0.09), woodMat);
+  door2Mesh.position.set(0.66, 0, 0);
+  door2Mesh.userData = { interact: 'door2', room: 'room2' };
+  const door2Knob = new THREE.Mesh(
+    new THREE.SphereGeometry(0.065, 12, 12),
+    new THREE.MeshStandardMaterial({ color: 0xb89b4d, metalness: 0.7, roughness: 0.3 })
+  );
+  door2Knob.position.set(1.12, -0.08, -0.08);
+  door2Knob.userData = { interact: 'door2', room: 'room2' };
+  door2Pivot.add(door2Mesh, door2Knob);
+  scene.add(door2Pivot);
+  interactables.push(door2Mesh, door2Knob);
+
+  // ---------------------------------------------------------------------------
+  // Room 2 Interior — The Hall of 8 Doors (7 Dead Ends, 1 Real Door)
+  // ---------------------------------------------------------------------------
+  const hFloor = new THREE.Mesh(new THREE.PlaneGeometry(HALL_W, HALL_LEN), hallFloorMat);
+  hFloor.rotation.x = -Math.PI / 2;
+  hFloor.position.set(ROOM2_CX, 0, ROOM2_START_Z + HALL_LEN / 2);
+  const hCeil = new THREE.Mesh(new THREE.PlaneGeometry(HALL_W, HALL_LEN), hallFloorMat);
+  hCeil.rotation.x = Math.PI / 2;
+  hCeil.position.set(ROOM2_CX, HALL_H, ROOM2_START_Z + HALL_LEN / 2);
+
+  const hWallL = new THREE.Mesh(new THREE.PlaneGeometry(HALL_LEN, HALL_H), hallWallMat);
+  hWallL.rotation.y = Math.PI / 2;
+  hWallL.position.set(ROOM2_CX - HALL_W / 2, HALL_H / 2, ROOM2_START_Z + HALL_LEN / 2);
+  const hWallR = new THREE.Mesh(new THREE.PlaneGeometry(HALL_LEN, HALL_H), hallWallMat);
+  hWallR.rotation.y = -Math.PI / 2;
+  hWallR.position.set(ROOM2_CX + HALL_W / 2, HALL_H / 2, ROOM2_START_Z + HALL_LEN / 2);
+
+  const hWallBack = new THREE.Mesh(new THREE.PlaneGeometry(HALL_W, HALL_H), hallWallMat);
+  hWallBack.rotation.y = Math.PI;
+  hWallBack.position.set(ROOM2_CX, HALL_H / 2, ROOM2_START_Z + HALL_LEN);
+  const hWallFront = new THREE.Mesh(new THREE.PlaneGeometry(HALL_W, HALL_H), hallWallMat);
+  hWallFront.position.set(ROOM2_CX, HALL_H / 2, ROOM2_START_Z);
+  scene.add(hFloor, hCeil, hWallL, hWallR, hWallBack, hWallFront);
+
+  // Subtle eerie corridor lights
+  [ROOM2_START_Z + 5, ROOM2_START_Z + 13, ROOM2_START_Z + 21].forEach((lz) => {
+    const l = new THREE.PointLight(0xd9cfa2, 1.15, 14, 1.3);
+    l.position.set(ROOM2_CX, HALL_H - 0.35, lz);
+    scene.add(l);
+  });
+
+  // Back door to return to main maze
+  const exitDoor = new THREE.Mesh(new THREE.BoxGeometry(1.3, 2.2, 0.1), darkWoodMat);
+  exitDoor.position.set(ROOM2_CX, 1.1, ROOM2_START_Z + 0.08);
+  exitDoor.userData = { interact: 'exitRoom2', room: 'room2' };
+  scene.add(exitDoor);
+  interactables.push(exitDoor);
+
+  // 8 Side Doors (4 left, 4 right). Only index 2 on the left side is the real way forward.
+  const REAL_DOOR_INDEX = 2; // left side, 3rd door down
+  const hallDoors = [];
+
+  for (let i = 0; i < 8; i++) {
+    const isLeft = i < 4;
+    const slot = i % 4;
+    const dz = ROOM2_START_Z + 4.5 + slot * 5.2;
+    const wallX = isLeft ? ROOM2_CX - HALL_W / 2 : ROOM2_CX + HALL_W / 2;
+    const isReal = i === REAL_DOOR_INDEX;
+
+    // Backing behind each door: dark open void for real door, solid brick for dead ends
+    const backing = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.26, 2.22),
+      isReal ? new THREE.MeshBasicMaterial({ color: 0x050504 }) : brickMat
+    );
+    backing.rotation.y = isLeft ? Math.PI / 2 : -Math.PI / 2;
+    backing.position.set(wallX + (isLeft ? 0.02 : -0.02), 1.11, dz);
+    scene.add(backing);
+
+    const pivot = new THREE.Group();
+    pivot.position.set(wallX + (isLeft ? 0.08 : -0.08), 1.1, dz - 0.62);
+    const doorMesh = new THREE.Mesh(new THREE.BoxGeometry(0.08, 2.18, 1.24), woodMat);
+    doorMesh.position.set(0, 0, 0.62);
+    doorMesh.userData = { interact: `hallDoor_${i}`, room: 'room2' };
+
+    const knob = new THREE.Mesh(
+      new THREE.SphereGeometry(0.055, 10, 10),
+      new THREE.MeshStandardMaterial({ color: 0x9c8240, metalness: 0.7, roughness: 0.3 })
+    );
+    knob.position.set(isLeft ? 0.07 : -0.07, -0.06, 1.05);
+    knob.userData = { interact: `hallDoor_${i}`, room: 'room2' };
+
+    pivot.add(doorMesh, knob);
+    scene.add(pivot);
+    interactables.push(door2Mesh, doorMesh, knob);
+
+    hallDoors.push({
+      id: `hallDoor_${i}`,
+      pivot,
+      open: false,
+      angle: 0,
+      targetAngle: 0,
+      isLeft,
+      isReal
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Strange Three-Toed Creature Footprints (hidden until revealed)
+  // ---------------------------------------------------------------------------
+  const footprintGroup = new THREE.Group();
+  footprintGroup.visible = false;
+  const printMat = new THREE.MeshBasicMaterial({
+    color: 0x0b0a09,
+    transparent: true,
+    opacity: 0.78,
+    depthWrite: false
+  });
+
+  function makeFootprint(x, z, rotY) {
+    const g = new THREE.Group();
+    // Heel pad
+    const heel = new THREE.Mesh(new THREE.CircleGeometry(0.08, 8), printMat);
+    heel.rotation.x = -Math.PI / 2;
+    g.add(heel);
+    // Three splayed toes
+    [-0.45, 0, 0.45].forEach((a) => {
+      const toe = new THREE.Mesh(new THREE.PlaneGeometry(0.045, 0.14), printMat);
+      toe.rotation.x = -Math.PI / 2;
+      toe.rotation.z = -a;
+      toe.position.set(Math.sin(a) * 0.12, 0.001, -Math.cos(a) * 0.13);
+      g.add(toe);
+    });
+    g.position.set(x, 0.015, z);
+    g.rotation.y = rotY;
+    return g;
+  }
+
+  // Trail in the main maze from Room 1 pillar toward Door 2
+  const mazeSteps = 7;
+  for (let i = 0; i < mazeSteps; i++) {
+    const t = i / (mazeSteps - 1);
+    const side = (i % 2 === 0 ? -0.18 : 0.18);
+    const fx = 20.0 + t * (DOOR2_WORLD_X - 20.0);
+    const fz = 19.6 + t * (DOOR2_WORLD_Z - 19.6) + side;
+    footprintGroup.add(makeFootprint(fx, fz, -Math.atan2(DOOR2_WORLD_X - 20.0, 19.6 - DOOR2_WORLD_Z)));
+  }
+
+  // Trail inside Room 2 curving straight up to the real door (left side, 3rd door)
+  const targetDoorZ = ROOM2_START_Z + 4.5 + 2 * 5.2;
+  const hallSteps = 14;
+  for (let i = 0; i < hallSteps; i++) {
+    const t = i / (hallSteps - 1);
+    const side = (i % 2 === 0 ? -0.2 : 0.2);
+    const fz = ROOM2_START_Z + 1.0 + t * (targetDoorZ - (ROOM2_START_Z + 1.0));
+    const curveX = Math.pow(t, 2.2) * (-HALL_W / 2 + 0.35);
+    const fx = ROOM2_CX + curveX + (t < 0.85 ? side : 0);
+    const yaw = t > 0.72 ? Math.PI / 2 : 0;
+    footprintGroup.add(makeFootprint(fx, fz, yaw));
+  }
+
+  scene.add(footprintGroup);
+
+  return {
+    interactables,
+    revealFootprints() {
+      footprintsRevealed = true;
+      footprintGroup.visible = true;
+    },
+    isDoorOpenAt(x, z) {
+      return door2Open && Math.abs(x - DOOR2_WORLD_X) < 0.75 && Math.abs(z - DOOR2_WORLD_Z) < 1.2;
+    },
+    checkRoomCollision(x, z, radius) {
+      if (Math.abs(x - ROOM2_CX) > HALL_W / 2 - radius - 0.1) return false;
+      if (z < ROOM2_START_Z + radius + 0.15) return false;
+      if (z > ROOM2_START_Z + HALL_LEN - radius - 0.15) return false;
+      return true;
+    },
+    handleTransition(camera) {
+      if (camera.position.x < 40 && door2Open &&
+          Math.abs(camera.position.x - DOOR2_WORLD_X) < 0.72 &&
+          camera.position.z > DOOR2_WORLD_Z - 0.4 && camera.position.z < DOOR2_WORLD_Z + 0.6) {
+        camera.position.x = ROOM2_CX;
+        camera.position.z = ROOM2_START_Z + 1.2;
+      }
+    },
+    triggerInteract(type) {
+      if (type === 'door2') {
+        door2Open = !door2Open;
+        door2TargetAngle = door2Open ? Math.PI * 0.68 : 0;
+        playCreak(!door2Open);
+        if (door2Open && !footprintsRevealed) {
+          messageText = 'ROOM 02 — SOMETHING WAS HERE.';
+          messageTimer = 3.0;
+        }
+        return;
+      }
+      if (type === 'exitRoom2') {
+        playCreak(true);
+        // Sends player back outside Door 2 in the main maze
+        messageText = 'RETURNING TO SECTOR 00...';
+        messageTimer = 1.5;
+        door2Open = true;
+        door2TargetAngle = Math.PI * 0.68;
+        return;
+      }
+      const d = hallDoors.find(item => item.id === type);
+      if (d) {
+        d.open = !d.open;
+        d.targetAngle = d.open ? (d.isLeft ? Math.PI * 0.62 : -Math.PI * 0.62) : 0;
+        playCreak(!d.open);
+        if (d.open) {
+          if (d.isReal) {
+            messageText = 'FRESH MARKS. THE WAY FORWARD...';
+            messageTimer = 4.5;
+          } else {
+            messageText = 'DEAD END.';
+            messageTimer = 2.0;
+          }
+        }
+      }
+    },
+    getPrompt(target) {
+      if (messageTimer > 0) return messageText;
+      if (target === 'door2') return door2Open ? 'ENTER ROOM 02' : 'CLICK/TAP TO OPEN DOOR 02';
+      if (target === 'exitRoom2') return 'CLICK/TAP TO EXIT TO SECTOR 00';
+      if (target && target.startsWith('hallDoor_')) return 'CLICK/TAP TO OPEN DOOR';
+      return '';
+    },
+    update(dt) {
+      if (messageTimer > 0) messageTimer -= dt;
+      door2Angle += (door2TargetAngle - door2Angle) * Math.min(1, dt * 7);
+      door2Pivot.rotation.y = door2Angle;
+      for (const d of hallDoors) {
+        d.angle += (d.targetAngle - d.angle) * Math.min(1, dt * 7);
+        d.pivot.rotation.y = d.angle;
+      }
+    }
+  };
+};
