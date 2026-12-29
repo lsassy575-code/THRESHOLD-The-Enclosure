@@ -1,11 +1,12 @@
 // room2.js — Seamless Room 02 module ("The Hall of Dead Ends")
-// Door 2 mounted flush against the maze wall at (28.0, 18.0) behind the player spawn
+// Door 2 mounted flush against the SOUTH face of pillar (row 2, col 6 -> x=24, z=8, front face z=10)
 window.initRoom2 = function (ctx) {
   const { scene, makeWoodTexture, playCreak } = ctx;
 
-  // Door 2 location in the main yellow maze: flush against wall tile (row 4, col 7 -> x=28, z=16, front face z=18)
-  const DOOR2_WORLD_X = 28.0;
-  const DOOR2_WORLD_Z = 18.0;
+  // Door 2 flush against the SOUTH face of pillar (row 2, col 6 -> x=24, z=8, front face z=10)
+  // Visible straight ahead when looking out of Room 1's exit portal!
+  const DOOR2_WORLD_X = 24.0;
+  const DOOR2_WORLD_Z = 10.0;
 
   // Isolated Room 2 coordinates
   const ROOM2_CX = 140;
@@ -31,7 +32,7 @@ window.initRoom2 = function (ctx) {
   const interactables = [];
 
   // ---------------------------------------------------------------------------
-  // Door 2 Entrance in the Main Maze (flush against wall face z = 18.0, facing +Z)
+  // Door 2 Entrance in the Main Maze (flush against wall face z = 10.0, facing +Z)
   // ---------------------------------------------------------------------------
   const door2Recess = new THREE.Mesh(
     new THREE.PlaneGeometry(1.36, 2.38),
@@ -178,14 +179,14 @@ window.initRoom2 = function (ctx) {
     return g;
   }
 
-  // Trail in the main maze from Room 1 hatch area straight toward Door 2 on the wall (28.0, 18.0)
-  const mazeSteps = 10;
+  // Trail in the main maze curving from left-center straight into Door 2 at (24.0, 10.0)
+  const mazeSteps = 12;
   for (let i = 0; i < mazeSteps; i++) {
     const t = i / (mazeSteps - 1);
     const side = (i % 2 === 0 ? -0.18 : 0.18);
-    const fx = 20.0 + t * (DOOR2_WORLD_X - 20.0);
-    const fz = 20.4 + t * (DOOR2_WORLD_Z + 0.5 - 20.4) + side;
-    footprintGroup.add(makeFootprint(fx, fz, -Math.atan2(DOOR2_WORLD_X - 20.0, 20.4 - (DOOR2_WORLD_Z + 0.5))));
+    const fx = 17.5 + t * (DOOR2_WORLD_X - 17.5);
+    const fz = 16.5 + t * (DOOR2_WORLD_Z + 0.5 - 16.5) + side;
+    footprintGroup.add(makeFootprint(fx, fz, -Math.atan2(DOOR2_WORLD_X - 17.5, 16.5 - (DOOR2_WORLD_Z + 0.5))));
   }
 
   // Trail inside Room 2 curving straight up to the real door (left side, 3rd door)
