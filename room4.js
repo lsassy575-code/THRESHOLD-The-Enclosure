@@ -3,7 +3,7 @@
 // Includes Main Lobby Door 04 at (28.0, 14.0) (north face of pillar MAP[4][7], facing -Z).
 // Two-way live 3D portals between Room 4 and the Main Lobby using hollow 3-bar frames,
 // synced door open/close state on both sides, synced winchCable, LIVE Supabase
-// Experiment Results leaderboard (auto-tagged from the start screen),
+// profile-based Experiment Results leaderboard (one row per 3-letter tag, personal best only),
 // aimable laser enlarger with centered FIRE / ACTIVATE button, smooth reverse shrink,
 // enlargement hum SFX, proximity sheep bleating, and onExitToLobby hook.
 window.initRoom4 = function (ctx) {
@@ -23,7 +23,7 @@ window.initRoom4 = function (ctx) {
   }
 
   // ---------------------------------------------------------------------------
-  // Live Supabase Backend (locked down to RPC functions only)
+  // Live Supabase Backend (one profile row per 3-letter tag, personal best only)
   // ---------------------------------------------------------------------------
   const SUPABASE_URL = 'https://wozxbzolmzkzrtdfkncr.supabase.co';
   const SUPABASE_KEY = 'sb_publishable_m1omwxkwmaw3B0bDx0JFIA_ra9I-3CH';
@@ -32,27 +32,15 @@ window.initRoom4 = function (ctx) {
     'Content-Type': 'application/json'
   };
 
-  let myScoreId = null;
-  let myEditToken = null;
-  let myScoreCreatedAt = 0;
+  let myProfile = null;
+  try {
+    myProfile = JSON.parse(localStorage.getItem('threshold_profile') || 'null');
+  } catch (_) {}
+  let myScoreId = myProfile && myProfile.id ? myProfile.id : null;
   let lastLoggedRunKey = null;
   let isSubmittingScore = false;
   let liveStatusNote = '';
   let isFetchingBoard = false;
-
-  // Restore last submitted score receipt so returning players still see "YOU" highlighted
-  try {
-    const saved = JSON.parse(localStorage.getItem('threshold_last_score') || 'null');
-    if (saved && saved.id) {
-      myScoreId = saved.id;
-      myEditToken = saved.edit_token || null;
-      myScoreCreatedAt = saved.created_at ? Date.parse(saved.created_at) : 0;
-    }
-  } catch (_) {}
-
-  function canEditTag() {
-    return !!(myScoreId && myEditToken && Date.now() < myScoreCreatedAt + 2 * 60 * 1000);
-  }
 
   async function submitLiveScore(feeds, waitSec, shrank) {
     const cleanFeeds = Math.max(0, Math.round(feeds));
@@ -61,14 +49,22 @@ window.initRoom4 = function (ctx) {
 
     if (isSubmittingScore || runKey === lastLoggedRunKey) return;
     isSubmittingScore = true;
-    liveStatusNote = 'SAVING TO DATABASE...';
+    liveStatusNote = 'SAVING PROFILE...';
     refreshLeaderboardScreen();
 
+    const presetTag = typeof getPlayerTag === 'function' ? getPlayerTag() : null;
+    const savedTag = myProfile && myProfile.tag ? myProfile.tag : '';
+    const token = (myProfile && myProfile.edit_token && (!presetTag || presetTag === savedTag))
+      ? myProfile.edit_token
+      : '';
+
     try {
-      const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/submit_score`, {
+      const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/submit_profile_score`, {
         method: 'POST',
         headers: SB_HEADERS,
         body: JSON.stringify({
+          p_tag: presetTag || savedTag || '',
+          p_token: token,
           p_feeds: cleanFeeds,
           p_wait_sec: cleanWait,
           p_shrank: !!shrank
@@ -79,22 +75,29 @@ window.initRoom4 = function (ctx) {
         refreshLeaderboardScreen();
         return;
       }
-      const saved = await res.json();
-      lastLoggedRunKey = runKey;
-      myScoreId = saved.id;
-      myEditToken = saved.edit_token;
-      myScoreCreatedAt = saved.created_at ? Date.parse(saved.created_at) : Date.now();
-      localStorage.setItem('threshold_last_score', JSON.stringify(saved));
-
-      const presetTag = typeof getPlayerTag === 'function' ? getPlayerTag() : null;
-      if (presetTag) {
-        await setMyArcadeTag(presetTag);
+      const data = await res.json();
+      if (!data.ok) {
+        liveStatusNote = data.error === 'TAG_TAKEN'
+          ? 'TAG TAKEN — CHANGE ON START SCREEN'
+          : 'INVALID TAG';
+        refreshLeaderboardScreen();
+        return;
       }
 
-      liveStatusNote = '';
+      lastLoggedRunKey = runKey;
+      myScoreId = data.id;
+      myProfile = { id: data.id, tag: data.tag, edit_token: data.edit_token };
+      localStorage.setItem('threshold_profile', JSON.stringify(myProfile));
+      if (data.tag) localStorage.setItem('threshold_player_tag', data.tag);
+
+      liveStatusNote = data.status === 'NEW_BEST'
+        ? `NEW PERSONAL BEST FOR ${data.tag || 'YOU'}!`
+        : data.status === 'KEPT_BEST'
+          ? `KEPT BEST: ${formatDuration(data.wait_sec)}`
+          : '';
       await loadLiveLeaderboard();
     } catch (err) {
-      console.warn('Score submit failed:', err);
+      console.warn('Profile save failed:', err);
       liveStatusNote = 'OFFLINE — COULD NOT SAVE';
       refreshLeaderboardScreen();
     } finally {
@@ -120,7 +123,7 @@ window.initRoom4 = function (ctx) {
       liveStatusNote = '';
       leaderboard = rows.map((r, idx) => ({
         rank: idx + 1,
-        id: r.tag ? `${r.tag}-${r.id}` : r.subject_code,
+        id: r.tag ? r.tag : r.subject_code,
         feeds: r.feeds,
         waitSec: r.wait_sec,
         note: r.shrank ? 'MINIMIZED' : (r.feeds === 0 ? 'NO FEED' : ''),
@@ -135,25 +138,6 @@ window.initRoom4 = function (ctx) {
       refreshLeaderboardScreen();
     } finally {
       isFetchingBoard = false;
-    }
-  }
-
-  async function setMyArcadeTag(tag) {
-    if (!canEditTag()) return false;
-    try {
-      const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/set_score_tag`, {
-        method: 'POST',
-        headers: SB_HEADERS,
-        body: JSON.stringify({
-          p_id: myScoreId,
-          p_token: myEditToken,
-          p_tag: tag
-        })
-      });
-      if (!res.ok) return false;
-      return await res.json();
-    } catch {
-      return false;
     }
   }
 
