@@ -565,7 +565,8 @@
     get audioCtx() { return audioCtx; },
     isMuted: () => isMuted,
     getRoom1Stats: () => (room1 && room1.getExperimentStats ? room1.getExperimentStats() : null),
-    onSetLook: (newYaw, newPitch) => { yaw = newYaw; pitch = newPitch; }
+    onSetLook: (newYaw, newPitch) => { yaw = newYaw; pitch = newPitch; },
+    onExitToLobby: () => { if (room1 && room1.triggerCreatureDash) room1.triggerCreatureDash(); }
   }) : null;
 
   // Initialize Room 2 before Room 1 so Room 1 can trigger creature footprints
