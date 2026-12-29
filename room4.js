@@ -2,10 +2,10 @@
 // Isolated at (270, 34) — matches index.html (x > 250) and room1.js overseerPortalCam.
 // Includes Main Lobby Door 04 at (28.0, 14.0) (north face of pillar MAP[4][7], facing -Z).
 // Two-way live 3D portals between Room 4 and the Main Lobby using hollow 3-bar frames,
-// synced door open/close state on both sides, synced winchCable, Experiment Results
-// leaderboard, aimable laser enlarger with dedicated FIRE / ACTIVATE button, smooth
-// reverse shrink (no laser), enlargement hum SFX, proximity sheep bleating, and
-// onExitToLobby hook to trigger the shadow creature dash.
+// synced door open/close state on both sides, synced winchCable, LIVE Supabase
+// Experiment Results leaderboard (with 2-minute 3-letter arcade tag window),
+// aimable laser enlarger with dedicated FIRE / ACTIVATE button, smooth reverse shrink,
+// enlargement hum SFX, proximity sheep bleating, and onExitToLobby hook.
 window.initRoom4 = function (ctx) {
   const {
     scene,
@@ -21,6 +21,130 @@ window.initRoom4 = function (ctx) {
     return ctx.audioCtx;
   }
 
+  // ---------------------------------------------------------------------------
+  // Live Supabase Backend (locked down to RPC functions only)
+  // ---------------------------------------------------------------------------
+  const SUPABASE_URL = 'https://wozxbzolmzkzrtdfkncr.supabase.co';
+  const SUPABASE_KEY = 'sb_publishable_m1omwxkwmaw3B0bDx0JFIA_ra9I-3CH';
+  const SB_HEADERS = {
+    'apikey': SUPABASE_KEY,
+    'Content-Type': 'application/json'
+  };
+
+  let myScoreId = null;
+  let myEditToken = null;
+  let myScoreCreatedAt = 0;
+  let scoreSubmitted = false;
+  let liveStatusNote = '';
+  let isFetchingBoard = false;
+
+  // Restore last submitted score receipt so returning players still see "YOU" highlighted
+  try {
+    const saved = JSON.parse(localStorage.getItem('threshold_last_score') || 'null');
+    if (saved && saved.id) {
+      myScoreId = saved.id;
+      myEditToken = saved.edit_token || null;
+      myScoreCreatedAt = saved.created_at ? Date.parse(saved.created_at) : 0;
+    }
+  } catch (_) {}
+
+  function canEditTag() {
+    return !!(myScoreId && myEditToken && Date.now() < myScoreCreatedAt + 2 * 60 * 1000);
+  }
+
+  async function submitLiveScore(feeds, waitSec, shrank) {
+    if (scoreSubmitted) return;
+    scoreSubmitted = true;
+    liveStatusNote = 'SAVING TO DATABASE...';
+    refreshLeaderboardScreen();
+    try {
+      const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/submit_score`, {
+        method: 'POST',
+        headers: SB_HEADERS,
+        body: JSON.stringify({
+          p_feeds: Math.max(0, Math.round(feeds)),
+          p_wait_sec: Math.max(0, Math.round(waitSec)),
+          p_shrank: !!shrank
+        })
+      });
+      if (!res.ok) {
+        liveStatusNote = 'SAVE FAILED — RETRY LATER';
+        scoreSubmitted = false;
+        return;
+      }
+      const saved = await res.json();
+      myScoreId = saved.id;
+      myEditToken = saved.edit_token;
+      myScoreCreatedAt = saved.created_at ? Date.parse(saved.created_at) : Date.now();
+      localStorage.setItem('threshold_last_score', JSON.stringify(saved));
+      liveStatusNote = '';
+      await loadLiveLeaderboard();
+    } catch (err) {
+      console.warn('Score submit failed:', err);
+      liveStatusNote = 'OFFLINE — COULD NOT SAVE';
+      scoreSubmitted = false;
+      refreshLeaderboardScreen();
+    }
+  }
+
+  async function loadLiveLeaderboard() {
+    if (isFetchingBoard) return;
+    isFetchingBoard = true;
+    try {
+      const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/get_leaderboard`, {
+        method: 'POST',
+        headers: SB_HEADERS,
+        body: '{}'
+      });
+      if (!res.ok) {
+        liveStatusNote = 'DB UNAVAILABLE';
+        refreshLeaderboardScreen();
+        return;
+      }
+      const rows = await res.json();
+      liveStatusNote = '';
+      leaderboard = rows.map((r, idx) => ({
+        rank: idx + 1,
+        id: r.tag ? `${r.tag}-${r.id}` : r.subject_code,
+        feeds: r.feeds,
+        waitSec: r.wait_sec,
+        note: r.shrank ? 'MINIMIZED' : (r.feeds === 0 ? 'NO FEED' : ''),
+        isPlayer: myScoreId !== null && r.id === myScoreId
+      }));
+      const me = leaderboard.find(r => r.isPlayer);
+      playerRank = me ? me.rank : 0;
+      refreshLeaderboardScreen();
+    } catch (err) {
+      console.warn('Leaderboard fetch failed:', err);
+      liveStatusNote = 'OFFLINE MODE';
+      refreshLeaderboardScreen();
+    } finally {
+      isFetchingBoard = false;
+    }
+  }
+
+  async function setMyArcadeTag(tag) {
+    if (!canEditTag()) return false;
+    try {
+      const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/set_score_tag`, {
+        method: 'POST',
+        headers: SB_HEADERS,
+        body: JSON.stringify({
+          p_id: myScoreId,
+          p_token: myEditToken,
+          p_tag: tag
+        })
+      });
+      if (!res.ok) return false;
+      return await res.json();
+    } catch {
+      return false;
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Constants & Room State
+  // ---------------------------------------------------------------------------
   const ROOM4_CX = 270.0;
   const ROOM4_CZ = 34.0;
   const ROOM4_W = 11.0;
@@ -28,11 +152,9 @@ window.initRoom4 = function (ctx) {
   const ROOM4_H = 3.8;
   const HATCH_R = 1.78;
 
-  // Room 1 center (for bird's-eye floor portal)
   const R1_CX = 80.0;
   const R1_CZ = 34.0;
 
-  // Main Lobby Door 04 coordinates (north face of pillar MAP[4][7], facing -Z)
   const LOBBY_D4_X = 28.0;
   const LOBBY_D4_Z = 14.0;
 
@@ -41,18 +163,16 @@ window.initRoom4 = function (ctx) {
   let messageText = '';
   let messageTimer = 0;
 
-  // One-shot tiny lamb assembly state
   let assemblyState = 'idle'; // idle | pick | carry | enlarge | slide | done
   let assemblyTimer = 0;
 
-  // Experiment Results leaderboard state
+  // Live Leaderboard state
   let viewPage = 0;
   let leaderboard = [];
-  let playerRank = 1;
+  let playerRank = 0;
   let lastStats = { feedCount: 0, waitSeconds: 0, sheepShrank: false };
 
   // Tiny Door 04 + Laser Enlarger puzzle state
-  // doorPhase: locked | primed | aimed | firing | enlarged | shrinking
   let ropeWasVisible = false;
   let doorPhase = 'locked';
   let beamTimer = 0;
@@ -68,9 +188,9 @@ window.initRoom4 = function (ctx) {
   let lobbyDoorAngle = 0;
   let lobbyDoorTargetAngle = 0;
 
-  const BEAM_DURATION = 2.0;      // seconds to grow from tiny -> full size
-  const ENLARGED_DURATION = 22.0; // seconds Door 04 stays big before turning red & shrinking
-  const SHRINK_DURATION = 1.8;    // smooth reverse shrink duration (no laser)
+  const BEAM_DURATION = 2.0;
+  const ENLARGED_DURATION = 22.0;
+  const SHRINK_DURATION = 1.8;
 
   const interactables = [];
 
@@ -191,40 +311,11 @@ window.initRoom4 = function (ctx) {
     osc1.stop(now + 0.64); osc2.stop(now + 0.64); lfo.stop(now + 0.64);
   }
 
-  // ---------------------------------------------------------------------------
-  // Leaderboard Generator
-  // ---------------------------------------------------------------------------
   function formatDuration(sec) {
     if (sec >= 365 * 86400) return `${(sec / (365 * 86400)).toFixed(1)} YRS`;
     const m = Math.floor(sec / 60);
     const s = Math.floor(sec % 60);
     return m > 0 ? `${m}M ${String(s).padStart(2, '0')}S` : `${s}S`;
-  }
-
-  function buildLeaderboard(playerFeeds, playerWaitSec, sheepShrank) {
-    const entries = [];
-    for (let i = 1; i <= 99; i++) {
-      let feeds = 0, waitSec = 0, note = '';
-      if (i <= 10) {
-        feeds = 0; waitSec = 17 + i * 2;
-      } else if (i <= 40) {
-        feeds = 1 + (i % 3); waitSec = 45 + (i - 10) * 14;
-      } else if (i <= 78) {
-        feeds = 4 + (i % 15); waitSec = 500 + (i - 40) * 85;
-      } else {
-        const yrs = 10.0 + ((i - 78) / 21) * 2.0;
-        feeds = 400 + (i - 78) * 14;
-        waitSec = yrs * 365 * 86400;
-        note = 'OLD AGE';
-      }
-      entries.push({ id: `SUBJ-${String(100 + i).padStart(3, '0')}`, feeds, waitSec, note, isPlayer: false });
-    }
-    const pNote = sheepShrank ? 'MINIMIZED' : (playerFeeds === 0 ? 'NO FEED' : '');
-    entries.push({ id: 'YOU', feeds: playerFeeds, waitSec: playerWaitSec, note: pNote, isPlayer: true });
-    entries.sort((a, b) => (a.feeds - b.feeds) || (a.waitSec - b.waitSec));
-    let rank = 1;
-    entries.forEach((e, idx) => { e.rank = idx + 1; if (e.isPlayer) rank = e.rank; });
-    return { entries, rank };
   }
 
   // ---------------------------------------------------------------------------
@@ -265,7 +356,7 @@ window.initRoom4 = function (ctx) {
     const ctx2 = c.getContext('2d');
     ctx2.fillStyle = bg; ctx2.fillRect(0, 0, 512, 128);
     ctx2.strokeStyle = fg; ctx2.lineWidth = 8; ctx2.strokeRect(8, 8, 496, 112);
-    ctx2.fillStyle = fg; ctx2.font = 'bold 42px Courier New, monospace';
+    ctx2.fillStyle = fg; ctx2.font = 'bold 38px Courier New, monospace';
     ctx2.textAlign = 'center'; ctx2.textBaseline = 'middle';
     ctx2.fillText(label, 256, 66);
     return new THREE.CanvasTexture(c);
@@ -280,35 +371,39 @@ window.initRoom4 = function (ctx) {
     g.strokeStyle = doorPhase === 'aimed' ? '#52f2ff' : (doorPhase === 'enlarged' ? '#4de668' : (doorPhase === 'shrinking' ? '#ff594a' : '#7af0ff'));
     g.lineWidth = 6; g.strokeRect(10, 10, 748, 364);
 
-    g.fillStyle = '#7af0ff'; g.font = 'bold 24px Courier New, monospace'; g.textAlign = 'left';
+    const total = leaderboard.length;
+    const rankLabel = playerRank > 0 ? `#${playerRank} / ${total}` : (total > 0 ? `UNRANKED (${total})` : '—');
+    g.fillStyle = '#7af0ff'; g.font = 'bold 23px Courier New, monospace'; g.textAlign = 'left';
     const pageTitle = viewPage === 0
-      ? `EXPERIMENT RESULTS — YOUR RANK: #${playerRank} / 100`
+      ? `LIVE RESULTS — YOUR RANK: ${rankLabel}`
       : viewPage === 1
-        ? 'TOP SUBJECTS (1 – 8) — FASTEST'
-        : 'LONGEST SUBJECTS (93 – 100) — OLD AGE';
+        ? `TOP SUBJECTS (1 – 7 OF ${total})`
+        : `LONGEST SUBJECTS (END OF ${total})`;
     g.fillText(pageTitle, 28, 44);
 
     g.fillStyle = '#ffd166'; g.font = '18px Courier New, monospace';
     const shrinkTag = lastStats.sheepShrank ? '  |  [MINIMIZED]' : '';
-    g.fillText(`YOUR DATA: FED ${lastStats.feedCount}x  |  WAIT ${formatDuration(lastStats.waitSeconds)}${shrinkTag}`, 28, 74);
+    g.fillText(`YOUR RUN: FED ${lastStats.feedCount}x  |  WAIT ${formatDuration(lastStats.waitSeconds)}${shrinkTag}`, 28, 74);
 
-    let statusLine = 'DOOR 04: WAITING FOR ROPE RETRACT';
-    let statusColor = '#9ab3bd';
-    if (doorPhase === 'primed') {
-      statusLine = 'ENLARGER: PRIMED — AIM LASER AT DOOR 04';
-      statusColor = '#ffd166';
-    } else if (doorPhase === 'aimed') {
-      statusLine = 'LOCKED ON DOOR 04 — PRESS [FIRE / ACTIVATE] BELOW';
-      statusColor = '#52f2ff';
-    } else if (doorPhase === 'firing') {
-      statusLine = 'ENLARGING DOOR 04... STAND BY';
-      statusColor = '#52f2ff';
-    } else if (doorPhase === 'enlarged') {
-      statusLine = `DOOR 04 ACTIVE — ${Math.ceil(enlargedTimer)}S REMAINING`;
-      statusColor = '#57f272';
-    } else if (doorPhase === 'shrinking') {
-      statusLine = 'DOOR 04 SEALED — SHRINKING...';
-      statusColor = '#ff6b5c';
+    let statusLine = liveStatusNote || 'DOOR 04: WAITING FOR ROPE RETRACT';
+    let statusColor = liveStatusNote ? '#ffd166' : '#9ab3bd';
+    if (!liveStatusNote) {
+      if (doorPhase === 'primed') {
+        statusLine = 'ENLARGER: PRIMED — AIM LASER AT DOOR 04';
+        statusColor = '#ffd166';
+      } else if (doorPhase === 'aimed') {
+        statusLine = 'LOCKED ON DOOR 04 — PRESS [FIRE / ACTIVATE] BELOW';
+        statusColor = '#52f2ff';
+      } else if (doorPhase === 'firing') {
+        statusLine = 'ENLARGING DOOR 04... STAND BY';
+        statusColor = '#52f2ff';
+      } else if (doorPhase === 'enlarged') {
+        statusLine = `DOOR 04 ACTIVE — ${Math.ceil(enlargedTimer)}S REMAINING`;
+        statusColor = '#57f272';
+      } else if (doorPhase === 'shrinking') {
+        statusLine = 'DOOR 04 SEALED — SHRINKING...';
+        statusColor = '#ff6b5c';
+      }
     }
     g.fillStyle = 'rgba(0, 0, 0, 0.45)';
     g.fillRect(24, 86, 720, 30);
@@ -317,30 +412,35 @@ window.initRoom4 = function (ctx) {
 
     g.fillStyle = '#8ecae6'; g.font = 'bold 15px Courier New, monospace';
     g.fillText('RANK', 28, 136); g.fillText('SUBJECT', 110, 136);
-    g.fillText('FEEDS', 280, 136); g.fillText('DURATION', 410, 136); g.fillText('NOTE', 590, 136);
+    g.fillText('FEEDS', 300, 136); g.fillText('DURATION', 420, 136); g.fillText('NOTE', 590, 136);
 
-    let startIdx = 0;
-    if (viewPage === 0) startIdx = Math.max(0, Math.min(92, playerRank - 4));
-    else if (viewPage === 1) startIdx = 0;
-    else startIdx = 92;
+    if (total === 0) {
+      g.fillStyle = '#9ab3bd'; g.font = '18px Courier New, monospace'; g.textAlign = 'center';
+      g.fillText(liveStatusNote || 'NO LIVE SCORES YET — BE THE FIRST.', 384, 236);
+    } else {
+      let startIdx = 0;
+      if (viewPage === 0) startIdx = playerRank > 0 ? Math.max(0, Math.min(Math.max(0, total - 7), playerRank - 4)) : 0;
+      else if (viewPage === 1) startIdx = 0;
+      else startIdx = Math.max(0, total - 7);
 
-    const slice = leaderboard.slice(startIdx, startIdx + 7);
-    slice.forEach((row, i) => {
-      const y = 166 + i * 26;
-      if (row.isPlayer) {
-        g.fillStyle = 'rgba(255, 209, 102, 0.2)'; g.fillRect(22, y - 18, 724, 24);
-        g.fillStyle = '#ffd166'; g.font = 'bold 17px Courier New, monospace';
-      } else {
-        g.fillStyle = row.note === 'OLD AGE' ? '#ff9f8e' : '#d9f6fa';
-        g.font = '16px Courier New, monospace';
-      }
-      g.fillText(`#${row.rank}`, 28, y); g.fillText(row.id, 110, y);
-      g.fillText(`${row.feeds}x`, 280, y); g.fillText(formatDuration(row.waitSec), 410, y);
-      g.fillText(row.note || '—', 590, y);
-    });
+      const slice = leaderboard.slice(startIdx, startIdx + 7);
+      slice.forEach((row, i) => {
+        const y = 166 + i * 26;
+        if (row.isPlayer) {
+          g.fillStyle = 'rgba(255, 209, 102, 0.2)'; g.fillRect(22, y - 18, 724, 24);
+          g.fillStyle = '#ffd166'; g.font = 'bold 17px Courier New, monospace';
+        } else {
+          g.fillStyle = '#d9f6fa';
+          g.font = '16px Courier New, monospace';
+        }
+        g.fillText(`#${row.rank}`, 28, y); g.fillText(row.isPlayer ? `${row.id} (YOU)` : row.id, 110, y);
+        g.fillText(`${row.feeds}x`, 300, y); g.fillText(formatDuration(row.waitSec), 420, y);
+        g.fillText(row.note || '—', 590, y);
+      });
+    }
 
     g.fillStyle = 'rgba(122, 240, 255, 0.75)'; g.font = '14px Courier New, monospace'; g.textAlign = 'center';
-    g.fillText('CLICK SCREEN TO CYCLE: YOUR RANK / TOP 8 / OLD AGE (10–12 YRS)', 384, 362);
+    g.fillText('CLICK SCREEN TO CYCLE / REFRESH LIVE RESULTS', 384, 362);
 
     return new THREE.CanvasTexture(c);
   }
@@ -483,7 +583,7 @@ window.initRoom4 = function (ctx) {
   scene.add(rackLabel);
 
   // ---------------------------------------------------------------------------
-  // Laser Enlarger Pad + Aimable Turret & Cross-Room Beam (centered on tiny door)
+  // Laser Enlarger Pad + Aimable Turret & Cross-Room Beam
   // ---------------------------------------------------------------------------
   const PAD_X = ROOM4_CX - 3.65;
   const PAD_Z = ROOM4_CZ + 2.55;
@@ -516,7 +616,6 @@ window.initRoom4 = function (ctx) {
   const doorBeamMat = new THREE.MeshBasicMaterial({
     color: 0x52f2ff, transparent: true, opacity: 0.0, side: THREE.DoubleSide
   });
-  // Narrow (0.06) at turret (-Y), wide (0.42) at door (+Y)
   const doorBeam = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.06, beamDist, 14, 1, true), doorBeamMat);
   doorBeam.position.copy(turretPos).lerp(doorTarget, 0.5);
   doorBeam.quaternion.setFromUnitVectors(
@@ -559,7 +658,7 @@ window.initRoom4 = function (ctx) {
   scene.add(waitBayFloor, waitRail, waitingSheep1);
 
   // ---------------------------------------------------------------------------
-  // North Wall: Experiment Results Screen + Dedicated FIRE / ACTIVATE Button
+  // North Wall: Live Experiment Results Screen + FIRE / ACTIVATE + SET TAG
   // ---------------------------------------------------------------------------
   const screenMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
   const boardFrame = new THREE.Mesh(new THREE.BoxGeometry(4.8, 2.55, 0.14), steelMat);
@@ -572,15 +671,25 @@ window.initRoom4 = function (ctx) {
     map: makeButtonTexture('WAITING FOR ROPE', '#151c20', '#58717a')
   });
   const fireBtnHousing = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.48, 0.14), steelMat);
-  fireBtnHousing.position.set(ROOM4_CX, 0.56, ROOM4_CZ - 4.84);
+  fireBtnHousing.position.set(ROOM4_CX - 1.15, 0.56, ROOM4_CZ - 4.84);
   const fireBtnFace = new THREE.Mesh(new THREE.PlaneGeometry(2.02, 0.38), fireBtnMat);
-  fireBtnFace.position.set(ROOM4_CX, 0.56, ROOM4_CZ - 4.76);
+  fireBtnFace.position.set(ROOM4_CX - 1.15, 0.56, ROOM4_CZ - 4.76);
   fireBtnFace.userData = { interact: 'fireEnlargerBtn', room: 'room4' };
 
-  scene.add(boardFrame, screenMesh, fireBtnHousing, fireBtnFace);
-  interactables.push(screenMesh, fireBtnFace);
+  const tagBtnMat = new THREE.MeshBasicMaterial({
+    map: makeButtonTexture('SET 3-LETTER TAG', '#151c20', '#58717a')
+  });
+  const tagBtnHousing = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.48, 0.14), steelMat);
+  tagBtnHousing.position.set(ROOM4_CX + 1.15, 0.56, ROOM4_CZ - 4.84);
+  const tagBtnFace = new THREE.Mesh(new THREE.PlaneGeometry(2.02, 0.38), tagBtnMat);
+  tagBtnFace.position.set(ROOM4_CX + 1.15, 0.56, ROOM4_CZ - 4.76);
+  tagBtnFace.userData = { interact: 'setTagBtn', room: 'room4' };
+
+  scene.add(boardFrame, screenMesh, fireBtnHousing, fireBtnFace, tagBtnHousing, tagBtnFace);
+  interactables.push(screenMesh, fireBtnFace, tagBtnFace);
 
   let lastSecShown = -1;
+  let lastTagSecShown = -1;
   function updateFireButtonUI() {
     if (fireBtnMat.map) fireBtnMat.map.dispose();
     if (doorPhase === 'aimed') {
@@ -599,23 +708,34 @@ window.initRoom4 = function (ctx) {
     fireBtnMat.needsUpdate = true;
   }
 
+  function updateTagButtonUI() {
+    if (tagBtnMat.map) tagBtnMat.map.dispose();
+    if (canEditTag()) {
+      const rem = Math.max(0, Math.ceil((myScoreCreatedAt + 120000 - Date.now()) / 1000));
+      tagBtnMat.map = makeButtonTexture(`SET TAG (${rem}S)`, '#2e2712', '#ffd166');
+    } else {
+      tagBtnMat.map = makeButtonTexture('TAG LOCKED', '#151c20', '#58717a');
+    }
+    tagBtnMat.needsUpdate = true;
+  }
+
   function refreshLeaderboardScreen() {
     if (typeof getRoom1Stats === 'function') {
       const s = getRoom1Stats();
       if (s) lastStats = s;
     }
-    const built = buildLeaderboard(lastStats.feedCount, lastStats.waitSeconds, !!lastStats.sheepShrank);
-    leaderboard = built.entries;
-    playerRank = built.rank;
     if (screenMat.map) screenMat.map.dispose();
     screenMat.map = makeLeaderboardTexture();
     screenMat.needsUpdate = true;
     updateFireButtonUI();
+    updateTagButtonUI();
   }
+
+  // Initial load so the screen has live data even before entering Room 4
+  loadLiveLeaderboard();
 
   // ---------------------------------------------------------------------------
   // Room 4 East Wall: Tiny Exit Door -> LIVE 3D PORTAL straight to Main Lobby
-  // (Hollow 3-bar frame so nothing blocks the portal plane behind the door)
   // ---------------------------------------------------------------------------
   const lobbyPortalRT = new THREE.WebGLRenderTarget(512, 512);
   const lobbyPortalCam = new THREE.PerspectiveCamera(78, 1.32 / 2.32, 0.1, 45);
@@ -658,7 +778,6 @@ window.initRoom4 = function (ctx) {
 
   // ---------------------------------------------------------------------------
   // Main Lobby Door 04 -> LIVE 3D PORTAL straight into Room 4 (Sheep Overseer)
-  // Placed at (28.0, 14.0), north face of pillar MAP[4][7], facing -Z.
   // ---------------------------------------------------------------------------
   const r4PortalRT = new THREE.WebGLRenderTarget(512, 512);
   const r4PortalCam = new THREE.PerspectiveCamera(78, 1.32 / 2.32, 0.1, 30);
@@ -731,8 +850,13 @@ window.initRoom4 = function (ctx) {
         assemblyTimer = 0;
       }
       viewPage = 0;
-      refreshLeaderboardScreen();
-      messageText = `EXPERIMENT COMPLETE — RANK #${playerRank} OF 100.`;
+      if (typeof getRoom1Stats === 'function') {
+        const s = getRoom1Stats();
+        if (s) lastStats = s;
+      }
+      submitLiveScore(lastStats.feedCount, lastStats.waitSeconds, !!lastStats.sheepShrank);
+      loadLiveLeaderboard();
+      messageText = 'EXPERIMENT COMPLETE — LOGGING LIVE RESULT...';
       messageTimer = 4.5;
       playConsoleBeep(660);
     },
@@ -786,7 +910,7 @@ window.initRoom4 = function (ctx) {
     handleTransition(camera) {
       activeCameraRef = camera;
 
-      // Room 4 -> Main Lobby (step through enlarged East door; leaves lobby side already open)
+      // Room 4 -> Main Lobby (leaves lobby side already open)
       if (playerInRoom4 && doorPhase === 'enlarged' && r4DoorOpen &&
           camera.position.x > ROOM4_CX + ROOM4_W / 2 - 0.95 &&
           Math.abs(camera.position.z - ROOM4_CZ) < 0.78) {
@@ -801,7 +925,7 @@ window.initRoom4 = function (ctx) {
         return;
       }
 
-      // Main Lobby Door 04 -> straight back into Room 4 (ONLY while enlarged & open; leaves Room 4 side already open)
+      // Main Lobby Door 04 -> straight back into Room 4
       if (camera.position.x < 60 && doorPhase === 'enlarged' && lobbyDoorOpen &&
           Math.abs(camera.position.x - LOBBY_D4_X) < 0.72 &&
           camera.position.z < LOBBY_D4_Z + 0.4 && camera.position.z > LOBBY_D4_Z - 0.95) {
@@ -853,9 +977,39 @@ window.initRoom4 = function (ctx) {
           messageText = 'WAITING FOR ROPE TO FINISH RETRACTING.';
           messageTimer = 2.6;
         }
+      } else if (type === 'setTagBtn') {
+        if (!canEditTag()) {
+          playConsoleBeep(240);
+          messageText = '2-MINUTE TAG WINDOW EXPIRED (OR NO RUN LOGGED).';
+          messageTimer = 2.8;
+          return;
+        }
+        if (document.exitPointerLock) document.exitPointerLock();
+        const input = window.prompt('Enter your 3-letter arcade tag (A-Z only):', '');
+        if (!input) return;
+        const clean = input.trim().toUpperCase();
+        if (!/^[A-Z]{3}$/.test(clean)) {
+          playConsoleBeep(240);
+          messageText = 'TAG MUST BE EXACTLY 3 LETTERS (A-Z).';
+          messageTimer = 3.0;
+          return;
+        }
+        setMyArcadeTag(clean).then((ok) => {
+          if (ok) {
+            playConsoleBeep(840);
+            messageText = `TAG UPDATED TO ${clean}!`;
+            messageTimer = 3.0;
+            loadLiveLeaderboard();
+          } else {
+            playConsoleBeep(240);
+            messageText = 'TAG REJECTED (BLOCKED WORD OR WINDOW CLOSED).';
+            messageTimer = 3.2;
+          }
+        });
       } else if (type === 'resultsScreen') {
         viewPage = (viewPage + 1) % 3;
         refreshLeaderboardScreen();
+        loadLiveLeaderboard();
         playConsoleBeep(580);
       } else if (type === 'room4ExitDoor' || type === 'lobbyDoor4') {
         if (doorPhase !== 'enlarged') {
@@ -894,8 +1048,11 @@ window.initRoom4 = function (ctx) {
         if (doorPhase === 'primed') return 'AIM LASER AT DOOR 04 FIRST';
         return 'ENLARGER STANDBY';
       }
+      if (target === 'setTagBtn') {
+        return canEditTag() ? 'CLICK/TAP TO SET 3-LETTER TAG' : 'TAG EDIT WINDOW LOCKED';
+      }
       if (target === 'resultsScreen') {
-        return 'CLICK/TAP TO CYCLE LEADERBOARD';
+        return 'CLICK/TAP TO CYCLE / REFRESH LIVE RESULTS';
       }
       if (target === 'room4ExitDoor') {
         return doorPhase === 'enlarged'
@@ -911,6 +1068,13 @@ window.initRoom4 = function (ctx) {
     },
     update(dt, tSec) {
       if (messageTimer > 0) messageTimer -= dt;
+
+      // Update countdown on the SET TAG button once per second while window is open
+      const tagSec = canEditTag() ? Math.ceil((myScoreCreatedAt + 120000 - Date.now()) / 1000) : 0;
+      if (tagSec !== lastTagSecShown) {
+        lastTagSecShown = tagSec;
+        updateTagButtonUI();
+      }
 
       if (typeof getRoom1Stats === 'function') {
         const s = getRoom1Stats();
@@ -958,7 +1122,6 @@ window.initRoom4 = function (ctx) {
           refreshLeaderboardScreen();
         }
         if (enlargedTimer <= 0) {
-          // Turn RED & seal first, then smoothly shrink back down (no laser)
           doorPhase = 'shrinking';
           shrinkTimer = 0;
           r4DoorOpen = false;
@@ -999,7 +1162,6 @@ window.initRoom4 = function (ctx) {
       }
       waitingSheep1.rotation.y = Math.PI + Math.sin(tSec * 0.6) * 0.1;
 
-      // Both enlarged sheep bleat when the player walks near them
       if (playerInRoom4 && activeCameraRef) {
         sheepBleatCooldown -= dt;
         const d1 = Math.hypot(activeCameraRef.position.x - waitingSheep1.position.x, activeCameraRef.position.z - waitingSheep1.position.z);
