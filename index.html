@@ -597,7 +597,8 @@
     get audioCtx() { return audioCtx; },
     isMuted: () => isMuted,
     onCreatureDash: () => { if (room2 && room2.revealFootprints) room2.revealFootprints(); },
-    onEscapeToRoom4: (cam) => { if (room4 && room4.enter) room4.enter(cam); }
+    onEscapeToRoom4: (cam) => { if (room4 && room4.enter) room4.enter(cam); },
+    onFliesEnterTunnel: () => { if (room3 && room3.armTunnelFlies) room3.armTunnelFlies(); }
   });
 
   function isWallAtMaze(x, z) {
