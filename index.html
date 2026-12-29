@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+<title>THRESHOLD — Main Lobby</title>
+<style>
+  * {
+    box-sizing: border-box;
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    min-height: 100%;
+    background: #0d0c08;
+    font-family: 'Courier New', Courier, monospace;
+    color: #e6dfb8;
+    overflow-x: hidden;
+  }
+
+  /* Subtle ambient glow & vignette */
+  #bg-glow {
+    position: fixed;
+    inset: 0;
+    background:
+      radial-gradient(circle at 50% 20%, rgba(214, 198, 125, 0.11) 0%, transparent 55%),
+      radial-gradient(circle at center, transparent 45%, rgba(8, 7, 4, 0.88) 100%);
+    pointer-events: none;
+    z-index: 1;
+  }
+
+  /* Faint vertical wallpaper stripe pattern */
+  #bg-stripes {
+    position: fixed;
+    inset: 0;
+    background-image: repeating-linear-gradient(
+      90deg,
+      rgba(196, 180, 107, 0.03) 0px,
+      rgba(196, 180, 107, 0.03) 22px,
+      transparent 22px,
+      transparent 44px
+    );
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  /* Subtle scanlines */
+  #scanlines {
+    position: fixed;
+    inset: 0;
+    background: repeating-linear-gradient(
+      0deg,
+      rgba(0, 0, 0, 0.18) 0px,
+      rgba(0, 0, 0, 0.18) 1px,
+      transparent 1px,
+      transparent 3px
+    );
+    pointer-events: none;
+    z-index: 2;
+    opacity: 0.45;
+  }
+
+  .container {
+    position: relative;
+    z-index: 10;
+    max-width: 920px;
+    margin: 0 auto;
+    padding: max(48px, env(safe-area-inset-top)) 20px max(48px, env(safe-area-inset-bottom));
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+
+  header {
+    text-align: center;
+    margin-bottom: 44px;
+  }
+
+  .status-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 11px;
+    letter-spacing: 0.22em;
+    color: rgba(237, 227, 168, 0.75);
+    border: 1px solid rgba(214, 198, 125, 0.32);
+    background: rgba(24, 21, 12, 0.65);
+    padding: 6px 14px;
+    border-radius: 999px;
+    margin-bottom: 18px;
+    text-transform: uppercase;
+  }
+
+  .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #d6c67d;
+    box-shadow: 0 0 8px #d6c67d;
+    animation: flicker 2.8s infinite;
+  }
+
+  @keyframes flicker {
+    0%, 100% { opacity: 1; }
+    45% { opacity: 0.75; }
+    48% { opacity: 0.2; }
+    52% { opacity: 0.95; }
+    78% { opacity: 0.4; }
+    82% { opacity: 1; }
+  }
+
+  h1 {
+    font-size: clamp(2.4rem, 7vw, 4.2rem);
+    letter-spacing: 0.34em;
+    margin: 0 0 12px 0;
+    font-weight: 400;
+    color: #ede3a8;
+    text-shadow: 0 0 28px rgba(235, 215, 120, 0.28);
+    padding-left: 0.34em;
+  }
+
+  .subtitle {
+    font-size: 12px;
+    letter-spacing: 0.24em;
+    opacity: 0.65;
+    text-transform: uppercase;
+    margin: 0;
+  }
+
+  /* Room Grid */
+  .rooms-grid {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 18px;
+    margin-bottom: 42px;
+  }
+
+  .room-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: 24px 22px;
+    background: rgba(22, 19, 11, 0.76);
+    border: 1px solid rgba(214, 198, 125, 0.35);
+    border-radius: 4px;
+    text-decoration: none;
+    color: inherit;
+    transition: transform 0.18s ease, border-color 0.18s ease, background 0.18s ease, box-shadow 0.18s ease;
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+  }
+
+  a.room-card:hover, a.room-card:active {
+    transform: translateY(-3px);
+    border-color: rgba(245, 232, 165, 0.92);
+    background: rgba(38, 33, 18, 0.86);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5), 0 0 18px rgba(214, 198, 125, 0.14);
+  }
+
+  .room-card.locked {
+    opacity: 0.42;
+    border-style: dashed;
+    cursor: default;
+  }
+
+  .room-meta {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 11px;
+    letter-spacing: 0.18em;
+    opacity: 0.72;
+    margin-bottom: 14px;
+  }
+
+  .badge {
+    padding: 2px 8px;
+    border-radius: 2px;
+    font-size: 10px;
+    letter-spacing: 0.16em;
+    border: 1px solid rgba(214, 198, 125, 0.45);
+    background: rgba(214, 198, 125, 0.12);
+  }
+
+  .room-card.locked .badge {
+    border-color: rgba(214, 198, 125, 0.25);
+    background: transparent;
+  }
+
+  .room-title {
+    font-size: 19px;
+    letter-spacing: 0.2em;
+    color: #f2e8b1;
+    margin: 0 0 10px 0;
+    font-weight: 400;
+    text-transform: uppercase;
+  }
+
+  .room-desc {
+    font-size: 12px;
+    line-height: 1.7;
+    opacity: 0.72;
+    margin: 0 0 20px 0;
+  }
+
+  .enter-label {
+    font-size: 11px;
+    letter-spacing: 0.22em;
+    color: #d6c67d;
+    text-transform: uppercase;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .controls-box {
+    width: 100%;
+    padding: 18px 22px;
+    background: rgba(18, 16, 9, 0.65);
+    border: 1px solid rgba(214, 198, 125, 0.22);
+    border-radius: 4px;
+    font-size: 11px;
+    letter-spacing: 0.12em;
+    line-height: 2;
+    text-align: center;
+    opacity: 0.68;
+  }
+
+  footer {
+    margin-top: 32px;
+    font-size: 10px;
+    letter-spacing: 0.22em;
+    opacity: 0.42;
+    text-transform: uppercase;
+    text-align: center;
+  }
+</style>
+</head>
+<body>
+
+<div id="bg-stripes"></div>
+<div id="bg-glow"></div>
+<div id="scanlines"></div>
+
+<main class="container">
+  <header>
+    <div class="status-pill">
+      <span class="dot"></span>
+      Sector Hub &mdash; 1 Room Active
+    </div>
+    <h1>THRESHOLD</h1>
+    <p class="subtitle">Select a room to enter</p>
+  </header>
+
+  <section class="rooms-grid" aria-label="Available Rooms">
+    <!-- ROOM 01 -->
+    <a class="room-card" href="room1.html">
+      <div>
+        <div class="room-meta">
+          <span>SECTOR 01</span>
+          <span class="badge">OPEN</span>
+        </div>
+        <h2 class="room-title">The Enclosure</h2>
+        <p class="room-desc">
+          A yellowed corridor with a low wall hatch. Crawl through to discover a narrow circular wooden trap surrounding a lamb.
+        </p>
+      </div>
+      <div class="enter-label">Enter Room 01 &#9656;</div>
+    </a>
+
+    <!-- ROOM 02 (Locked Placeholder) -->
+    <div class="room-card locked">
+      <div>
+        <div class="room-meta">
+          <span>SECTOR 02</span>
+          <span class="badge">LOCKED</span>
+        </div>
+        <h2 class="room-title">Signal Lost</h2>
+        <p class="room-desc">
+          In development. Access will unlock when Sector 02 is deployed.
+        </p>
+      </div>
+      <div class="enter-label">Offline</div>
+    </div>
+
+    <!-- ROOM 03 (Locked Placeholder) -->
+    <div class="room-card locked">
+      <div>
+        <div class="room-meta">
+          <span>SECTOR 03</span>
+          <span class="badge">LOCKED</span>
+        </div>
+        <h2 class="room-title">Unknown</h2>
+        <p class="room-desc">
+          In development. Access will unlock when Sector 03 is deployed.
+        </p>
+      </div>
+      <div class="enter-label">Offline</div>
+    </div>
+  </section>
+
+  <div class="controls-box">
+    PC: WASD to move &bull; SHIFT to sprint &bull; C to crouch &bull; MOUSE to look &bull; CLICK to interact<br />
+    MOBILE: Sliding D-pad (left) &bull; Drag to look (right) &bull; Tap doors &bull; RUN / CROUCH toggles
+  </div>
+
+  <footer>
+    THRESHOLD // Hosted on GitHub &amp; Render
+  </footer>
+</main>
+
+</body>
+</html>
