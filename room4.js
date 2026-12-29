@@ -1,14 +1,16 @@
 // room4.js — Seamless Room 04 module ("Overseer Floor 01")
 // Isolated at (270, 34) — matches index.html (x > 250) and room1.js overseerPortalCam.
-// Syncs winchCable directly to Room 1's rope + replaces console controls with Experiment Results (100 subjects).
-// Faces the laser enlarger pad automatically on arrival via onSetLook.
+// Syncs winchCable to Room 1's rope + Experiment Results leaderboard (tracks minimized sheep)
+// + aimable laser enlarger that grows the tiny Room 5 door from red (locked) to green (open).
 window.initRoom4 = function (ctx) {
   const {
     scene,
     playCreak,
     isMuted,
     getRoom1Stats,
-    onSetLook
+    onSetLook,
+    onEnterRoom5,
+    onDoor5Scale
   } = ctx;
 
   function getAudioCtx() {
@@ -30,16 +32,28 @@ window.initRoom4 = function (ctx) {
   let messageText = '';
   let messageTimer = 0;
 
-  // One-shot assembly state (runs ONCE when player enters Room 4)
+  // One-shot tiny lamb assembly state
   let assemblyState = 'idle'; // idle | pick | carry | enlarge | slide | done
   let assemblyTimer = 0;
 
   // Experiment Results leaderboard state
-  // 0 = AROUND YOUR RANK, 1 = TOP 8 (FASTEST), 2 = BOTTOM 8 (OLD AGE)
   let viewPage = 0;
   let leaderboard = [];
   let playerRank = 1;
-  let lastStats = { feedCount: 0, waitSeconds: 0 };
+  let lastStats = { feedCount: 0, waitSeconds: 0, sheepShrank: false };
+
+  // Tiny Room 5 door + Laser Enlarger puzzle state
+  // doorPhase: locked | primed | aimed | firing | enlarged
+  let ropeWasVisible = false;
+  let doorPhase = 'locked';
+  let beamTimer = 0;
+  let enlargedTimer = 0;
+  let door5Scale = 0.22;
+  let door5Open = false;
+  let door5Angle = 0;
+  let door5TargetAngle = 0;
+  const BEAM_DURATION = 2.0;      // seconds to grow from tiny -> full size
+  const ENLARGED_DURATION = 22.0; // seconds Door 5 stays big before shrinking back
 
   const interactables = [];
 
@@ -62,70 +76,56 @@ window.initRoom4 = function (ctx) {
     osc.start(now); osc.stop(now + 0.18);
   }
 
+  function playLaserFire() {
+    const audioCtx = getAudioCtx();
+    if (!audioCtx || isMuted()) return;
+    if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+    const now = audioCtx.currentTime;
+    const osc = audioCtx.createOscillator();
+    const g = audioCtx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(140, now);
+    osc.frequency.exponentialRampToValueAtTime(520, now + BEAM_DURATION);
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.09, now + 0.15);
+    g.gain.exponentialRampToValueAtTime(0.001, now + BEAM_DURATION);
+    osc.connect(g); g.connect(audioCtx.destination);
+    osc.start(now); osc.stop(now + BEAM_DURATION + 0.05);
+  }
+
   // ---------------------------------------------------------------------------
-  // Experiment Leaderboard Generator (100 subjects total)
-  // Lowest feeds / shortest wait rank near #1; longest feed until old age (10-12 yrs)
+  // Leaderboard Generator
   // ---------------------------------------------------------------------------
   function formatDuration(sec) {
-    if (sec >= 365 * 86400) {
-      return `${(sec / (365 * 86400)).toFixed(1)} YRS`;
-    }
+    if (sec >= 365 * 86400) return `${(sec / (365 * 86400)).toFixed(1)} YRS`;
     const m = Math.floor(sec / 60);
     const s = Math.floor(sec % 60);
     return m > 0 ? `${m}M ${String(s).padStart(2, '0')}S` : `${s}S`;
   }
 
-  function buildLeaderboard(playerFeeds, playerWaitSec) {
+  function buildLeaderboard(playerFeeds, playerWaitSec, sheepShrank) {
     const entries = [];
-    // Add 99 simulated subjects spanning 0 feeds up to 10-12 years (old age)
     for (let i = 1; i <= 99; i++) {
-      let feeds = 0;
-      let waitSec = 0;
-      let note = '';
+      let feeds = 0, waitSec = 0, note = '';
       if (i <= 10) {
-        // Quickest subjects: 0 feeds, let it starve quickly (18s..38s)
-        feeds = 0;
-        waitSec = 17 + i * 2;
+        feeds = 0; waitSec = 17 + i * 2;
       } else if (i <= 40) {
-        // Fed 1-3 times
-        feeds = 1 + (i % 3);
-        waitSec = 45 + (i - 10) * 14;
+        feeds = 1 + (i % 3); waitSec = 45 + (i - 10) * 14;
       } else if (i <= 78) {
-        // Kept it alive much longer
-        feeds = 4 + (i % 15);
-        waitSec = 500 + (i - 40) * 85;
+        feeds = 4 + (i % 15); waitSec = 500 + (i - 40) * 85;
       } else {
-        // Bottom subjects: fed until the sheep died of old age (10-12 years)
         const yrs = 10.0 + ((i - 78) / 21) * 2.0;
         feeds = 400 + (i - 78) * 14;
         waitSec = yrs * 365 * 86400;
         note = 'OLD AGE';
       }
-      entries.push({
-        id: `SUBJ-${String(100 + i).padStart(3, '0')}`,
-        feeds,
-        waitSec,
-        note,
-        isPlayer: false
-      });
+      entries.push({ id: `SUBJ-${String(100 + i).padStart(3, '0')}`, feeds, waitSec, note, isPlayer: false });
     }
-
-    entries.push({
-      id: 'YOU',
-      feeds: playerFeeds,
-      waitSec: playerWaitSec,
-      note: playerFeeds === 0 ? 'NO FEED' : '',
-      isPlayer: true
-    });
-
-    // Sort: fewest feeds first, then shortest wait time first
+    const pNote = sheepShrank ? 'MINIMIZED' : (playerFeeds === 0 ? 'NO FEED' : '');
+    entries.push({ id: 'YOU', feeds: playerFeeds, waitSec: playerWaitSec, note: pNote, isPlayer: true });
     entries.sort((a, b) => (a.feeds - b.feeds) || (a.waitSec - b.waitSec));
-
     let rank = 1;
-    entries.forEach((e, idx) => {
-      e.rank = idx + 1;
-      if (e.isPlayer) rank = e.rank;
-    });
+    entries.forEach((e, idx) => { e.rank = idx + 1; if (e.isPlayer) rank = e.rank; });
     return { entries, rank };
   }
 
@@ -136,20 +136,15 @@ window.initRoom4 = function (ctx) {
     const c = document.createElement('canvas');
     c.width = 256; c.height = 256;
     const ctx2 = c.getContext('2d');
-    ctx2.fillStyle = '#363b40';
-    ctx2.fillRect(0, 0, 256, 256);
-    ctx2.strokeStyle = '#23272b';
-    ctx2.lineWidth = 4;
-    ctx2.strokeRect(2, 2, 252, 252);
-    ctx2.strokeStyle = 'rgba(200, 220, 235, 0.08)';
-    ctx2.lineWidth = 1;
+    ctx2.fillStyle = '#363b40'; ctx2.fillRect(0, 0, 256, 256);
+    ctx2.strokeStyle = '#23272b'; ctx2.lineWidth = 4; ctx2.strokeRect(2, 2, 252, 252);
+    ctx2.strokeStyle = 'rgba(200, 220, 235, 0.08)'; ctx2.lineWidth = 1;
     for (let i = 32; i < 256; i += 32) {
       ctx2.beginPath(); ctx2.moveTo(i, 0); ctx2.lineTo(i, 256); ctx2.stroke();
       ctx2.beginPath(); ctx2.moveTo(0, i); ctx2.lineTo(256, i); ctx2.stroke();
     }
     const tex = new THREE.CanvasTexture(c);
-    tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.RepeatWrapping;
-    tex.repeat.set(5, 5);
+    tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(5, 5);
     return tex;
   }
 
@@ -157,19 +152,12 @@ window.initRoom4 = function (ctx) {
     const c = document.createElement('canvas');
     c.width = 512; c.height = 256;
     const ctx2 = c.getContext('2d');
-    ctx2.fillStyle = '#0d161b';
-    ctx2.fillRect(0, 0, 512, 256);
-    ctx2.strokeStyle = accent;
-    ctx2.lineWidth = 6;
-    ctx2.strokeRect(10, 10, 492, 236);
-    ctx2.fillStyle = accent;
-    ctx2.font = 'bold 28px Courier New, monospace';
-    ctx2.textAlign = 'center';
+    ctx2.fillStyle = '#0d161b'; ctx2.fillRect(0, 0, 512, 256);
+    ctx2.strokeStyle = accent; ctx2.lineWidth = 6; ctx2.strokeRect(10, 10, 492, 236);
+    ctx2.fillStyle = accent; ctx2.font = 'bold 28px Courier New, monospace'; ctx2.textAlign = 'center';
     ctx2.fillText(title, 256, 62);
-    ctx2.fillStyle = '#d9f6fa';
-    ctx2.font = '23px Courier New, monospace';
-    ctx2.fillText(line1, 256, 130);
-    ctx2.fillText(line2, 256, 176);
+    ctx2.fillStyle = '#d9f6fa'; ctx2.font = '23px Courier New, monospace';
+    ctx2.fillText(line1, 256, 130); ctx2.fillText(line2, 256, 176);
     return new THREE.CanvasTexture(c);
   }
 
@@ -178,71 +166,73 @@ window.initRoom4 = function (ctx) {
     c.width = 768; c.height = 384;
     const g = c.getContext('2d');
 
-    g.fillStyle = '#0b1418';
-    g.fillRect(0, 0, 768, 384);
-    g.strokeStyle = '#7af0ff';
-    g.lineWidth = 6;
-    g.strokeRect(10, 10, 748, 364);
+    g.fillStyle = '#0b1418'; g.fillRect(0, 0, 768, 384);
+    g.strokeStyle = doorPhase === 'aimed' ? '#52f2ff' : (doorPhase === 'enlarged' ? '#4de668' : '#7af0ff');
+    g.lineWidth = 6; g.strokeRect(10, 10, 748, 364);
 
-    // Header
-    g.fillStyle = '#7af0ff';
-    g.font = 'bold 24px Courier New, monospace';
-    g.textAlign = 'left';
+    g.fillStyle = '#7af0ff'; g.font = 'bold 24px Courier New, monospace'; g.textAlign = 'left';
     const pageTitle = viewPage === 0
       ? `EXPERIMENT RESULTS — YOUR RANK: #${playerRank} / 100`
       : viewPage === 1
         ? 'TOP SUBJECTS (1 – 8) — FASTEST'
         : 'LONGEST SUBJECTS (93 – 100) — OLD AGE';
-    g.fillText(pageTitle, 28, 46);
+    g.fillText(pageTitle, 28, 44);
 
-    g.fillStyle = '#ffd166';
-    g.font = '18px Courier New, monospace';
-    g.fillText(
-      `YOUR DATA: FED ${lastStats.feedCount}x  |  WAIT ${formatDuration(lastStats.waitSeconds)}`,
-      28, 78
-    );
+    g.fillStyle = '#ffd166'; g.font = '18px Courier New, monospace';
+    const shrinkTag = lastStats.sheepShrank ? '  |  [MINIMIZED]' : '';
+    g.fillText(`YOUR DATA: FED ${lastStats.feedCount}x  |  WAIT ${formatDuration(lastStats.waitSeconds)}${shrinkTag}`, 28, 74);
 
-    g.strokeStyle = 'rgba(122, 240, 255, 0.35)';
-    g.lineWidth = 2;
-    g.beginPath(); g.moveTo(24, 94); g.lineTo(744, 94); g.stroke();
+    let statusLine = 'NEXT SESSION: WAITING FOR ROPE RETRACT';
+    let statusColor = '#9ab3bd';
+    if (doorPhase === 'primed') {
+      statusLine = 'ENLARGER: PRIMED — AIM LASER AT DOOR 05';
+      statusColor = '#ffd166';
+    } else if (doorPhase === 'aimed') {
+      statusLine = 'LOCKED ON DOOR 05 — CLICK SCREEN TO ACTIVATE';
+      statusColor = '#52f2ff';
+    } else if (doorPhase === 'firing') {
+      statusLine = 'ENLARGING DOOR 05... STAND BY';
+      statusColor = '#52f2ff';
+    } else if (doorPhase === 'enlarged') {
+      statusLine = `DOOR 05 ACTIVE — ${Math.ceil(enlargedTimer)}S REMAINING`;
+      statusColor = '#57f272';
+    }
+    g.fillStyle = 'rgba(0, 0, 0, 0.45)';
+    g.fillRect(24, 86, 720, 30);
+    g.fillStyle = statusColor; g.font = 'bold 17px Courier New, monospace';
+    g.fillText(statusLine, 36, 107);
 
-    // Column headers
-    g.fillStyle = '#8ecae6';
-    g.font = 'bold 16px Courier New, monospace';
-    g.fillText('RANK', 28, 118);
-    g.fillText('SUBJECT', 110, 118);
-    g.fillText('FEEDS', 280, 118);
-    g.fillText('DURATION', 410, 118);
-    g.fillText('NOTE', 590, 118);
+    g.fillStyle = '#8ecae6'; g.font = 'bold 15px Courier New, monospace';
+    g.fillText('RANK', 28, 136); g.fillText('SUBJECT', 110, 136);
+    g.fillText('FEEDS', 280, 136); g.fillText('DURATION', 410, 136); g.fillText('NOTE', 590, 136);
 
     let startIdx = 0;
     if (viewPage === 0) startIdx = Math.max(0, Math.min(92, playerRank - 4));
     else if (viewPage === 1) startIdx = 0;
     else startIdx = 92;
 
-    const slice = leaderboard.slice(startIdx, startIdx + 8);
+    const slice = leaderboard.slice(startIdx, startIdx + 7);
     slice.forEach((row, i) => {
-      const y = 148 + i * 26;
+      const y = 166 + i * 26;
       if (row.isPlayer) {
-        g.fillStyle = 'rgba(255, 209, 102, 0.2)';
-        g.fillRect(22, y - 18, 724, 24);
-        g.fillStyle = '#ffd166';
-        g.font = 'bold 17px Courier New, monospace';
+        g.fillStyle = 'rgba(255, 209, 102, 0.2)'; g.fillRect(22, y - 18, 724, 24);
+        g.fillStyle = '#ffd166'; g.font = 'bold 17px Courier New, monospace';
       } else {
         g.fillStyle = row.note === 'OLD AGE' ? '#ff9f8e' : '#d9f6fa';
         g.font = '16px Courier New, monospace';
       }
-      g.fillText(`#${row.rank}`, 28, y);
-      g.fillText(row.id, 110, y);
-      g.fillText(`${row.feeds}x`, 280, y);
-      g.fillText(formatDuration(row.waitSec), 410, y);
+      g.fillText(`#${row.rank}`, 28, y); g.fillText(row.id, 110, y);
+      g.fillText(`${row.feeds}x`, 280, y); g.fillText(formatDuration(row.waitSec), 410, y);
       g.fillText(row.note || '—', 590, y);
     });
 
-    g.fillStyle = 'rgba(122, 240, 255, 0.7)';
-    g.font = '14px Courier New, monospace';
-    g.textAlign = 'center';
-    g.fillText('CLICK SCREEN TO CYCLE: YOUR RANK / TOP 8 / OLD AGE (10–12 YRS)', 384, 360);
+    g.fillStyle = 'rgba(122, 240, 255, 0.75)'; g.font = '14px Courier New, monospace'; g.textAlign = 'center';
+    g.fillText(
+      doorPhase === 'aimed'
+        ? 'CLICK SCREEN TO FIRE ENLARGER BEAM AT DOOR 05'
+        : 'CLICK SCREEN TO CYCLE: YOUR RANK / TOP 8 / OLD AGE (10–12 YRS)',
+      384, 362
+    );
 
     return new THREE.CanvasTexture(c);
   }
@@ -251,20 +241,14 @@ window.initRoom4 = function (ctx) {
     const g = new THREE.Group();
     const wMat = new THREE.MeshStandardMaterial({ color: 0xe6e0cf, roughness: 0.96 });
     const sMat = new THREE.MeshStandardMaterial({ color: 0x2a2420, roughness: 0.9 });
-    const b = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.72, 1.35), wMat);
-    b.position.set(0, 0.85, 0);
-    const h = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.42, 0.52), sMat);
-    h.position.set(0, 1.12, -0.78);
-    const cap = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.18, 0.34), wMat);
-    cap.position.set(0, 1.36, -0.7);
+    const b = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.72, 1.35), wMat); b.position.set(0, 0.85, 0);
+    const h = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.42, 0.52), sMat); h.position.set(0, 1.12, -0.78);
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.18, 0.34), wMat); cap.position.set(0, 1.36, -0.7);
     [[-0.28, -0.42], [0.28, -0.42], [-0.28, 0.42], [0.28, 0.42]].forEach(([lx, lz]) => {
       const leg = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.55, 0.16), sMat);
-      leg.position.set(lx, 0.275, lz);
-      g.add(leg);
+      leg.position.set(lx, 0.275, lz); g.add(leg);
     });
-    g.add(b, h, cap);
-    g.scale.setScalar(scale);
-    return g;
+    g.add(b, h, cap); g.scale.setScalar(scale); return g;
   }
 
   // ---------------------------------------------------------------------------
@@ -278,35 +262,26 @@ window.initRoom4 = function (ctx) {
   const glassMat = new THREE.MeshBasicMaterial({ color: 0x9be9ff, transparent: true, opacity: 0.2, side: THREE.DoubleSide });
 
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(ROOM4_W, ROOM4_D), floorMat);
-  floor.rotation.x = -Math.PI / 2;
-  floor.position.set(ROOM4_CX, 0, ROOM4_CZ);
+  floor.rotation.x = -Math.PI / 2; floor.position.set(ROOM4_CX, 0, ROOM4_CZ);
   const ceil = new THREE.Mesh(new THREE.PlaneGeometry(ROOM4_W, ROOM4_D), ceilMat);
-  ceil.rotation.x = Math.PI / 2;
-  ceil.position.set(ROOM4_CX, ROOM4_H, ROOM4_CZ);
+  ceil.rotation.x = Math.PI / 2; ceil.position.set(ROOM4_CX, ROOM4_H, ROOM4_CZ);
   const wallN = new THREE.Mesh(new THREE.PlaneGeometry(ROOM4_W, ROOM4_H), wallMat);
   wallN.position.set(ROOM4_CX, ROOM4_H / 2, ROOM4_CZ - ROOM4_D / 2);
   const wallS = new THREE.Mesh(new THREE.PlaneGeometry(ROOM4_W, ROOM4_H), wallMat);
-  wallS.rotation.y = Math.PI;
-  wallS.position.set(ROOM4_CX, ROOM4_H / 2, ROOM4_CZ + ROOM4_D / 2);
+  wallS.rotation.y = Math.PI; wallS.position.set(ROOM4_CX, ROOM4_H / 2, ROOM4_CZ + ROOM4_D / 2);
   const wallW = new THREE.Mesh(new THREE.PlaneGeometry(ROOM4_D, ROOM4_H), wallMat);
-  wallW.rotation.y = Math.PI / 2;
-  wallW.position.set(ROOM4_CX - ROOM4_W / 2, ROOM4_H / 2, ROOM4_CZ);
+  wallW.rotation.y = Math.PI / 2; wallW.position.set(ROOM4_CX - ROOM4_W / 2, ROOM4_H / 2, ROOM4_CZ);
   const wallE = new THREE.Mesh(new THREE.PlaneGeometry(ROOM4_D, ROOM4_H), wallMat);
-  wallE.rotation.y = -Math.PI / 2;
-  wallE.position.set(ROOM4_CX + ROOM4_W / 2, ROOM4_H / 2, ROOM4_CZ);
+  wallE.rotation.y = -Math.PI / 2; wallE.position.set(ROOM4_CX + ROOM4_W / 2, ROOM4_H / 2, ROOM4_CZ);
   scene.add(floor, ceil, wallN, wallS, wallW, wallE);
 
   const lightPanelMat = new THREE.MeshBasicMaterial({ color: 0xe6f8ff });
   [
-    [ROOM4_CX - 2.6, ROOM4_CZ - 2.6],
-    [ROOM4_CX + 2.6, ROOM4_CZ - 2.6],
-    [ROOM4_CX - 2.6, ROOM4_CZ + 2.6],
-    [ROOM4_CX + 2.6, ROOM4_CZ + 2.6]
+    [ROOM4_CX - 2.6, ROOM4_CZ - 2.6], [ROOM4_CX + 2.6, ROOM4_CZ - 2.6],
+    [ROOM4_CX - 2.6, ROOM4_CZ + 2.6], [ROOM4_CX + 2.6, ROOM4_CZ + 2.6]
   ].forEach(([lx, lz]) => {
     const p = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 0.7), lightPanelMat);
-    p.rotation.x = Math.PI / 2;
-    p.position.set(lx, ROOM4_H - 0.03, lz);
-    scene.add(p);
+    p.rotation.x = Math.PI / 2; p.position.set(lx, ROOM4_H - 0.03, lz); scene.add(p);
   });
 
   const mainLight = new THREE.PointLight(0xdff4ff, 1.85, 22, 1.15);
@@ -316,7 +291,7 @@ window.initRoom4 = function (ctx) {
   scene.add(mainLight, fillLight);
 
   // ---------------------------------------------------------------------------
-  // Bird's-Eye Portal in the Center Floor -> 3/4 view of Room 1
+  // Bird's-Eye Portal in the Center Floor -> Room 1
   // ---------------------------------------------------------------------------
   const birdEyeRT = new THREE.WebGLRenderTarget(1024, 1024);
   const birdEyeCam = new THREE.PerspectiveCamera(78, 1.0, 0.1, 20);
@@ -333,11 +308,9 @@ window.initRoom4 = function (ctx) {
   scene.add(birdEyeRecess);
 
   const rimOuter = new THREE.Mesh(new THREE.TorusGeometry(HATCH_R + 0.1, 0.1, 10, 32), steelMat);
-  rimOuter.rotation.x = Math.PI / 2;
-  rimOuter.position.set(ROOM4_CX, 0.06, ROOM4_CZ);
+  rimOuter.rotation.x = Math.PI / 2; rimOuter.position.set(ROOM4_CX, 0.06, ROOM4_CZ);
   const hazardRing = new THREE.Mesh(new THREE.RingGeometry(HATCH_R + 0.16, HATCH_R + 0.42, 32), hazardMat);
-  hazardRing.rotation.x = -Math.PI / 2;
-  hazardRing.position.set(ROOM4_CX, 0.015, ROOM4_CZ);
+  hazardRing.rotation.x = -Math.PI / 2; hazardRing.position.set(ROOM4_CX, 0.015, ROOM4_CZ);
   scene.add(rimOuter, hazardRing);
 
   const railPosts = 8;
@@ -349,25 +322,23 @@ window.initRoom4 = function (ctx) {
     scene.add(post);
   }
   const topRail = new THREE.Mesh(new THREE.TorusGeometry(railR, 0.035, 8, 32), steelMat);
-  topRail.rotation.x = Math.PI / 2;
-  topRail.position.set(ROOM4_CX, 0.92, ROOM4_CZ);
+  topRail.rotation.x = Math.PI / 2; topRail.position.set(ROOM4_CX, 0.92, ROOM4_CZ);
   scene.add(topRail);
 
   const winchBar = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.22, 5.2), steelMat);
   winchBar.position.set(ROOM4_CX, ROOM4_H - 0.18, ROOM4_CZ);
   const winchDrum = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.65, 14), steelMat);
-  winchDrum.rotation.z = Math.PI / 2;
-  winchDrum.position.set(ROOM4_CX, ROOM4_H - 0.55, ROOM4_CZ);
+  winchDrum.rotation.z = Math.PI / 2; winchDrum.position.set(ROOM4_CX, ROOM4_H - 0.55, ROOM4_CZ);
   const winchCable = new THREE.Mesh(
     new THREE.CylinderGeometry(0.025, 0.025, 3.3, 8),
     new THREE.MeshBasicMaterial({ color: 0xd4be8a })
   );
   winchCable.position.set(ROOM4_CX, 1.65, ROOM4_CZ);
-  winchCable.visible = false; // synced directly to Room 1's live rope
+  winchCable.visible = false;
   scene.add(winchBar, winchDrum, winchCable);
 
   // ---------------------------------------------------------------------------
-  // West Wall: Tiny Lamb Rack (3x3 glass cages; cage #4 gets emptied permanently)
+  // West Wall: Tiny Lamb Rack (3x3 glass cages)
   // ---------------------------------------------------------------------------
   const RACK_X = ROOM4_CX - 4.7;
   const RACK_Z = ROOM4_CZ - 0.8;
@@ -383,14 +354,11 @@ window.initRoom4 = function (ctx) {
       const cy = 0.6 + row * 0.86;
       const cz = -1.05 + col * 1.05;
       const shelf = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.06, 0.92), steelMat);
-      shelf.position.set(0, cy - 0.22, cz);
-      rackGroup.add(shelf);
+      shelf.position.set(0, cy - 0.22, cz); rackGroup.add(shelf);
       const glassPane = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.64, 0.82), glassMat);
-      glassPane.position.set(0.02, cy + 0.12, cz);
-      rackGroup.add(glassPane);
+      glassPane.position.set(0.02, cy + 0.12, cz); rackGroup.add(glassPane);
       const tiny = buildMiniSheep(0.2);
-      tiny.position.set(0.02, cy - 0.19, cz);
-      tiny.rotation.y = Math.PI / 2;
+      tiny.position.set(0.02, cy - 0.19, cz); tiny.rotation.y = Math.PI / 2;
       rackGroup.add(tiny);
       cageSheep.push({ mesh: tiny, phase: Math.random() * Math.PI * 2 });
     }
@@ -402,45 +370,65 @@ window.initRoom4 = function (ctx) {
     map: makeScreenTexture('STOCK: MINI', '9 / 9 STAGED', 'STANDBY', '#7af0ff')
   });
   const rackLabel = new THREE.Mesh(new THREE.PlaneGeometry(2.1, 0.55), rackLabelMat);
-  rackLabel.rotation.y = Math.PI / 2;
-  rackLabel.position.set(RACK_X - 0.22, 3.18, RACK_Z);
+  rackLabel.rotation.y = Math.PI / 2; rackLabel.position.set(RACK_X - 0.22, 3.18, RACK_Z);
   scene.add(rackLabel);
 
   // ---------------------------------------------------------------------------
-  // Laser Enlarger Pad + Robotic Arm (one-shot pick -> enlarge -> waiting bay)
+  // Laser Enlarger Pad + Aimable Turret & Cross-Room Beam
   // ---------------------------------------------------------------------------
   const PAD_X = ROOM4_CX - 3.65;
   const PAD_Z = ROOM4_CZ + 2.55;
 
   const enlargerPad = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.05, 0.18, 20), steelMat);
   enlargerPad.position.set(PAD_X, 0.09, PAD_Z);
+  enlargerPad.userData = { interact: 'aimEnlarger', room: 'room4' };
   const padRing = new THREE.Mesh(
     new THREE.RingGeometry(0.75, 0.9, 24),
     new THREE.MeshBasicMaterial({ color: 0x35d6ff, side: THREE.DoubleSide })
   );
-  padRing.rotation.x = -Math.PI / 2;
-  padRing.position.set(PAD_X, 0.19, PAD_Z);
+  padRing.rotation.x = -Math.PI / 2; padRing.position.set(PAD_X, 0.19, PAD_Z);
 
   const laserMount = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.36, 0.32, 12), steelMat);
   laserMount.position.set(PAD_X, ROOM4_H - 0.24, PAD_Z);
+  laserMount.userData = { interact: 'aimEnlarger', room: 'room4' };
+
   const laserBeamMat = new THREE.MeshBasicMaterial({
-    color: 0x52f2ff,
-    transparent: true,
-    opacity: 0.0,
-    side: THREE.DoubleSide
+    color: 0x52f2ff, transparent: true, opacity: 0.0, side: THREE.DoubleSide
   });
   const laserBeam = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.72, ROOM4_H - 0.5, 16, 1, true), laserBeamMat);
   laserBeam.position.set(PAD_X, (ROOM4_H - 0.5) / 2 + 0.18, PAD_Z);
-  scene.add(enlargerPad, padRing, laserMount, laserBeam);
+
+  const DOOR5_X = ROOM4_CX + ROOM4_W / 2 - 0.08;
+  const DOOR5_Z = ROOM4_CZ;
+  const turretPos = new THREE.Vector3(PAD_X, ROOM4_H - 0.35, PAD_Z);
+  const doorTarget = new THREE.Vector3(DOOR5_X, 1.05, DOOR5_Z);
+  const beamDist = turretPos.distanceTo(doorTarget);
+
+  const doorBeamMat = new THREE.MeshBasicMaterial({
+    color: 0x52f2ff, transparent: true, opacity: 0.0, side: THREE.DoubleSide
+  });
+  const doorBeam = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.42, beamDist, 14, 1, true), doorBeamMat);
+  doorBeam.position.copy(turretPos).lerp(doorTarget, 0.5);
+  doorBeam.quaternion.setFromUnitVectors(
+    new THREE.Vector3(0, 1, 0),
+    new THREE.Vector3().subVectors(doorTarget, turretPos).normalize()
+  );
+
+  const aimLineGeo = new THREE.BufferGeometry().setFromPoints([turretPos, doorTarget]);
+  const aimLine = new THREE.Line(
+    aimLineGeo,
+    new THREE.LineBasicMaterial({ color: 0x52f2ff, transparent: true, opacity: 0.45 })
+  );
+  aimLine.visible = false;
+
+  scene.add(enlargerPad, padRing, laserMount, laserBeam, doorBeam, aimLine);
+  interactables.push(enlargerPad, laserMount);
 
   const armPivot = new THREE.Group();
   armPivot.position.set(ROOM4_CX - 3.65, 1.95, ROOM4_CZ + 0.85);
-  const armBoom = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 1.8), steelMat);
-  armBoom.position.set(0, 0, -0.85);
-  const armDrop = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.75, 8), steelMat);
-  armDrop.position.set(0, -0.38, -1.7);
-  const armClaw = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.08, 0.32), hazardMat);
-  armClaw.position.set(0, -0.78, -1.7);
+  const armBoom = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 1.8), steelMat); armBoom.position.set(0, 0, -0.85);
+  const armDrop = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.75, 8), steelMat); armDrop.position.set(0, -0.38, -1.7);
+  const armClaw = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.08, 0.32), hazardMat); armClaw.position.set(0, -0.78, -1.7);
   armPivot.add(armBoom, armDrop, armClaw);
   scene.add(armPivot);
 
@@ -449,28 +437,19 @@ window.initRoom4 = function (ctx) {
   scene.add(activeSpecimen);
 
   // ---------------------------------------------------------------------------
-  // South Wall: Waiting Area (starts with 1 sheep -> +1 enlarged = 2 sheep total)
+  // South Wall: Waiting Area
   // ---------------------------------------------------------------------------
   const WAIT_Z = ROOM4_CZ + 4.35;
-  const waitBayFloor = new THREE.Mesh(
-    new THREE.PlaneGeometry(4.4, 1.9),
-    new THREE.MeshBasicMaterial({ color: 0x262c30 })
-  );
-  waitBayFloor.rotation.x = -Math.PI / 2;
-  waitBayFloor.position.set(ROOM4_CX - 1.1, 0.02, WAIT_Z);
-  scene.add(waitBayFloor);
-
+  const waitBayFloor = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 1.9), new THREE.MeshBasicMaterial({ color: 0x262c30 }));
+  waitBayFloor.rotation.x = -Math.PI / 2; waitBayFloor.position.set(ROOM4_CX - 1.1, 0.02, WAIT_Z);
   const waitRail = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.08, 0.08), hazardMat);
   waitRail.position.set(ROOM4_CX - 1.1, 0.72, WAIT_Z - 0.92);
-  scene.add(waitRail);
-
   const waitingSheep1 = buildMiniSheep(0.72);
-  waitingSheep1.position.set(ROOM4_CX - 0.15, 0, WAIT_Z);
-  waitingSheep1.rotation.y = Math.PI;
-  scene.add(waitingSheep1);
+  waitingSheep1.position.set(ROOM4_CX - 0.15, 0, WAIT_Z); waitingSheep1.rotation.y = Math.PI;
+  scene.add(waitBayFloor, waitRail, waitingSheep1);
 
   // ---------------------------------------------------------------------------
-  // North Wall: Experiment Results Display (no manual control buttons)
+  // North Wall: Experiment Results & Enlarger Activation Screen
   // ---------------------------------------------------------------------------
   const screenMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
   const boardFrame = new THREE.Mesh(new THREE.BoxGeometry(4.8, 2.55, 0.14), steelMat);
@@ -481,12 +460,13 @@ window.initRoom4 = function (ctx) {
   scene.add(boardFrame, screenMesh);
   interactables.push(screenMesh);
 
+  let lastSecShown = -1;
   function refreshLeaderboardScreen() {
     if (typeof getRoom1Stats === 'function') {
       const s = getRoom1Stats();
       if (s) lastStats = s;
     }
-    const built = buildLeaderboard(lastStats.feedCount, lastStats.waitSeconds);
+    const built = buildLeaderboard(lastStats.feedCount, lastStats.waitSeconds, !!lastStats.sheepShrank);
     leaderboard = built.entries;
     playerRank = built.rank;
     if (screenMat.map) screenMat.map.dispose();
@@ -494,17 +474,51 @@ window.initRoom4 = function (ctx) {
     screenMat.needsUpdate = true;
   }
 
-  // East wall door — placeholder for Room 5 (coming next)
-  const lockDoor = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.35, 1.4), steelMat);
-  lockDoor.position.set(ROOM4_CX + ROOM4_W / 2 - 0.08, 1.175, ROOM4_CZ);
-  lockDoor.userData = { interact: 'room5Door', room: 'room4' };
-  const lockLight = new THREE.Mesh(
-    new THREE.BoxGeometry(0.06, 0.14, 0.34),
-    new THREE.MeshBasicMaterial({ color: 0xd9382c })
+  // ---------------------------------------------------------------------------
+  // East Wall: Tiny Room 5 Door (grows from 0.22 -> 1.0 under laser beam)
+  // ---------------------------------------------------------------------------
+  const r5PortalRT = new THREE.WebGLRenderTarget(512, 512);
+  const r5PortalCam = new THREE.PerspectiveCamera(76, 1.32 / 2.32, 0.1, 28);
+  r5PortalCam.position.set(324.4, 1.45, 34.0);
+  r5PortalCam.lookAt(336.0, 1.3, 34.0);
+
+  const door5Group = new THREE.Group();
+  door5Group.position.set(DOOR5_X, 0, DOOR5_Z);
+  door5Group.scale.setScalar(door5Scale);
+
+  const r5Recess = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.32, 2.32),
+    new THREE.MeshBasicMaterial({ map: r5PortalRT.texture, color: 0xffffff })
   );
-  lockLight.position.set(ROOM4_CX + ROOM4_W / 2 - 0.14, 2.52, ROOM4_CZ);
-  scene.add(lockDoor, lockLight);
-  interactables.push(lockDoor);
+  r5Recess.rotation.y = -Math.PI / 2;
+  r5Recess.position.set(0.02, 1.16, 0);
+  r5Recess.visible = false;
+
+  const door5Frame = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.48, 1.56), steelMat);
+  door5Frame.position.set(0, 1.24, 0);
+
+  const door5Pivot = new THREE.Group();
+  door5Pivot.position.set(-0.04, 1.16, -0.66);
+  const door5Mesh = new THREE.Mesh(new THREE.BoxGeometry(0.09, 2.32, 1.32), steelMat);
+  door5Mesh.position.set(0, 0, 0.66);
+  door5Mesh.userData = { interact: 'room5Door', room: 'room4' };
+  door5Pivot.add(door5Mesh);
+
+  const lockLightMat = new THREE.MeshBasicMaterial({ color: 0xd9382c });
+  const lockLight = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.16, 0.42), lockLightMat);
+  lockLight.position.set(-0.08, 2.6, 0);
+
+  door5Group.add(r5Recess, door5Frame, door5Pivot, lockLight);
+  scene.add(door5Group);
+  interactables.push(door5Mesh);
+
+  function syncDoor5Visual(scale, enlarged) {
+    door5Scale = scale;
+    door5Group.scale.setScalar(scale);
+    if (typeof onDoor5Scale === 'function') {
+      onDoor5Scale(scale, enlarged);
+    }
+  }
 
   return {
     interactables,
@@ -513,13 +527,10 @@ window.initRoom4 = function (ctx) {
       playerInRoom4 = true;
       camera.position.set(ROOM4_CX + 1.8, 1.65, ROOM4_CZ + 2.8);
 
-      // Face the laser enlarger pad (with the glass cage rack visible right behind it)
       const dx = PAD_X - camera.position.x;
       const dz = (PAD_Z - 0.5) - camera.position.z;
       const targetYaw = Math.atan2(-dx, -dz);
-      if (typeof onSetLook === 'function') {
-        onSetLook(targetYaw, -0.06);
-      }
+      if (typeof onSetLook === 'function') onSetLook(targetYaw, -0.06);
 
       if (assemblyState === 'idle') {
         assemblyState = 'pick';
@@ -539,6 +550,17 @@ window.initRoom4 = function (ctx) {
       renderer.clear();
       renderer.render(scene, birdEyeCam);
       birdEyeRecess.visible = true;
+
+      if (doorPhase === 'enlarged' && (door5Open || Math.abs(door5Angle) > 0.03)) {
+        r5Recess.visible = false;
+        renderer.setRenderTarget(r5PortalRT);
+        renderer.clear();
+        renderer.render(scene, r5PortalCam);
+        r5Recess.visible = true;
+      } else {
+        r5Recess.visible = false;
+      }
+
       renderer.setRenderTarget(prevTarget);
     },
     checkRoomCollision(x, z, radius) {
@@ -552,33 +574,96 @@ window.initRoom4 = function (ctx) {
     },
     handleTransition(camera) {
       activeCameraRef = camera;
+      if (playerInRoom4 && doorPhase === 'enlarged' && door5Open &&
+          camera.position.x > ROOM4_CX + ROOM4_W / 2 - 0.95 &&
+          Math.abs(camera.position.z - ROOM4_CZ) < 0.78) {
+        playerInRoom4 = false;
+        if (typeof onEnterRoom5 === 'function') onEnterRoom5(camera);
+      }
     },
     triggerInteract(type) {
-      if (type === 'resultsScreen') {
-        viewPage = (viewPage + 1) % 3;
-        refreshLeaderboardScreen();
-        playConsoleBeep(580);
+      if (type === 'aimEnlarger') {
+        if (doorPhase === 'locked') {
+          playConsoleBeep(240);
+          messageText = 'WAIT FOR THE ROPE TO FINISH RETRACTING.';
+          messageTimer = 2.6;
+        } else if (doorPhase === 'primed') {
+          doorPhase = 'aimed';
+          aimLine.visible = true;
+          playConsoleBeep(640);
+          refreshLeaderboardScreen();
+          messageText = 'ENLARGER AIMED AT DOOR 05 — GO TO SCREEN & ACTIVATE.';
+          messageTimer = 3.8;
+        } else if (doorPhase === 'aimed') {
+          messageText = 'ALREADY AIMED — PRESS ACTIVATE ON THE SCREEN.';
+          messageTimer = 2.4;
+        }
+      } else if (type === 'resultsScreen') {
+        if (doorPhase === 'aimed') {
+          doorPhase = 'firing';
+          beamTimer = 0;
+          aimLine.visible = false;
+          playLaserFire();
+          refreshLeaderboardScreen();
+          messageText = 'FIRING ENLARGER BEAM...';
+          messageTimer = 2.2;
+        } else {
+          viewPage = (viewPage + 1) % 3;
+          refreshLeaderboardScreen();
+          playConsoleBeep(580);
+        }
       } else if (type === 'room5Door') {
-        playCreak(true);
-        playConsoleBeep(260);
-        messageText = 'ROOM 05 — COMING SOON.';
-        messageTimer = 3.0;
+        if (doorPhase !== 'enlarged') {
+          playCreak(true);
+          playConsoleBeep(260);
+          messageText = doorPhase === 'locked'
+            ? 'DOOR 05 TOO SMALL — WAIT FOR ROPE TO RETRACT.'
+            : 'TOO SMALL! AIM ENLARGER & ACTIVATE ON SCREEN.';
+          messageTimer = 3.2;
+          return;
+        }
+        door5Open = !door5Open;
+        door5TargetAngle = door5Open ? -Math.PI * 0.68 : 0;
+        playCreak(!door5Open);
+        if (door5Open) {
+          messageText = 'ENTER ROOM 05 BEFORE THE DOOR SHRINKS!';
+          messageTimer = 3.2;
+        }
       }
     },
     getPrompt(target) {
       if (messageTimer > 0) return messageText;
-      if (target === 'resultsScreen') return 'CLICK/TAP TO CYCLE LEADERBOARD';
-      if (target === 'room5Door') return 'ROOM 05 — LOCKED';
+      if (target === 'aimEnlarger') {
+        if (doorPhase === 'primed') return 'CLICK/TAP TO AIM LASER AT DOOR 05';
+        if (doorPhase === 'locked') return 'ENLARGER CHARGING...';
+        return 'ENLARGER AIMED AT DOOR 05';
+      }
+      if (target === 'resultsScreen') {
+        return doorPhase === 'aimed' ? 'CLICK/TAP TO ACTIVATE LASER BEAM' : 'CLICK/TAP TO CYCLE LEADERBOARD';
+      }
+      if (target === 'room5Door') {
+        return doorPhase === 'enlarged'
+          ? (door5Open ? 'ENTER ROOM 05' : 'CLICK/TAP TO OPEN DOOR 05')
+          : 'DOOR 05 — TOO SMALL';
+      }
       return '';
     },
     update(dt, tSec) {
       if (messageTimer > 0) messageTimer -= dt;
 
-      // Sync Room 4's winch rope directly to Room 1's actual rope state
       if (typeof getRoom1Stats === 'function') {
         const s = getRoom1Stats();
         if (s) {
-          winchCable.visible = !!s.ropeVisible;
+          const isVis = !!s.ropeVisible;
+          if (isVis) ropeWasVisible = true;
+          if (doorPhase === 'locked' && ((ropeWasVisible && !isVis) || (playerInRoom4 && !isVis && s.phase === 'alive'))) {
+            doorPhase = 'primed';
+            refreshLeaderboardScreen();
+            playConsoleBeep(720);
+            messageText = 'ENLARGER PRIMED — AIM IT AT DOOR 05!';
+            messageTimer = 4.2;
+          }
+          winchCable.visible = isVis;
           if (winchCable.visible) {
             winchDrum.rotation.x = tSec * 0.2;
             const rise = Math.max(0, s.ropeY - 2.7);
@@ -587,6 +672,46 @@ window.initRoom4 = function (ctx) {
         }
       }
 
+      if (doorPhase === 'firing') {
+        beamTimer += dt;
+        const p = Math.min(1, beamTimer / BEAM_DURATION);
+        doorBeamMat.opacity = 0.42 + Math.sin(tSec * 36) * 0.14;
+        const s = 0.22 + p * 0.78;
+        syncDoor5Visual(s, false);
+        lockLightMat.color.lerpColors(new THREE.Color(0xd9382c), new THREE.Color(0x38d94d), p);
+        if (p >= 1) {
+          doorBeamMat.opacity = 0;
+          doorPhase = 'enlarged';
+          enlargedTimer = ENLARGED_DURATION;
+          syncDoor5Visual(1.0, true);
+          playConsoleBeep(840);
+          refreshLeaderboardScreen();
+          messageText = 'DOOR 05 UNLOCKED! HURRY INTO ROOM 05!';
+          messageTimer = 4.0;
+        }
+      } else if (doorPhase === 'enlarged') {
+        enlargedTimer -= dt;
+        const sec = Math.ceil(enlargedTimer);
+        if (sec !== lastSecShown) {
+          lastSecShown = sec;
+          refreshLeaderboardScreen();
+        }
+        if (enlargedTimer <= 0) {
+          doorPhase = 'primed';
+          door5Open = false;
+          door5TargetAngle = 0;
+          lockLightMat.color.setHex(0xd9382c);
+          syncDoor5Visual(0.22, false);
+          refreshLeaderboardScreen();
+          playCreak(true);
+          messageText = 'DOOR 05 SHRANK BACK! RE-AIM ENLARGER.';
+          messageTimer = 3.5;
+        }
+      }
+
+      door5Angle += (door5TargetAngle - door5Angle) * Math.min(1, dt * 7);
+      door5Pivot.rotation.y = door5Angle;
+
       for (let i = 0; i < cageSheep.length; i++) {
         const s = cageSheep[i];
         if (!s.mesh.visible) continue;
@@ -594,7 +719,7 @@ window.initRoom4 = function (ctx) {
       }
       waitingSheep1.rotation.y = Math.PI + Math.sin(tSec * 0.6) * 0.1;
 
-      // One-shot assembly: pick 1 lamb from cage #4 (never replaced) -> enlarge -> park in waiting bay (2 total)
+      // One-shot tiny lamb assembly
       if (assemblyState !== 'idle' && assemblyState !== 'done') {
         assemblyTimer += dt;
         if (assemblyState === 'pick') {
