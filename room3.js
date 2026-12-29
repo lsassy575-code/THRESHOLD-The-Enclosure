@@ -1,5 +1,5 @@
 // room3.js — Seamless Room 03 module ("The Doorway Vault")
-// Door 3 mounted flush in the main maze at (12.0, 14.0)
+// Door 3 mounted cleanly in the main maze at (12.0, 14.0)
 // Contains 12 doors: 11 dead ends, 1 real entrance into a crouch tunnel leading to Room 4.
 window.initRoom3 = function (ctx) {
   const { scene, makeWoodTexture, playCreak, onExitRoom3, onEnterRoom4Tunnel } = ctx;
@@ -25,6 +25,9 @@ window.initRoom3 = function (ctx) {
   let door3Open = false;
   let door3Angle = 0;
   let door3TargetAngle = 0;
+  let exitOpen = false;
+  let exitAngle = 0;
+  let exitTargetAngle = 0;
   let pendingExitTeleport = false;
   let tunnelEntered = false;
 
@@ -50,23 +53,23 @@ window.initRoom3 = function (ctx) {
 
   const door3PortalMat = new THREE.MeshBasicMaterial({
     map: door3PortalRT.texture,
-    color: 0xb8ae93
+    color: 0xc2b89d
   });
   const door3Recess = new THREE.Mesh(new THREE.PlaneGeometry(1.36, 2.38), door3PortalMat);
-  door3Recess.position.set(DOOR3_WORLD_X, 1.19, DOOR3_WORLD_Z + 0.02);
+  door3Recess.position.set(DOOR3_WORLD_X, 1.19, DOOR3_WORLD_Z + 0.12);
   door3Recess.visible = false;
   scene.add(door3Recess);
 
-  const fTop = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.14, 0.16), darkWoodMat);
-  fTop.position.set(DOOR3_WORLD_X, 2.42, DOOR3_WORLD_Z + 0.05);
-  const fL = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.48, 0.16), darkWoodMat);
-  fL.position.set(DOOR3_WORLD_X - 0.73, 1.24, DOOR3_WORLD_Z + 0.05);
-  const fR = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.48, 0.16), darkWoodMat);
-  fR.position.set(DOOR3_WORLD_X + 0.73, 1.24, DOOR3_WORLD_Z + 0.05);
+  const fTop = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.14, 0.18), darkWoodMat);
+  fTop.position.set(DOOR3_WORLD_X, 2.42, DOOR3_WORLD_Z + 0.16);
+  const fL = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.48, 0.18), darkWoodMat);
+  fL.position.set(DOOR3_WORLD_X - 0.73, 1.24, DOOR3_WORLD_Z + 0.16);
+  const fR = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.48, 0.18), darkWoodMat);
+  fR.position.set(DOOR3_WORLD_X + 0.73, 1.24, DOOR3_WORLD_Z + 0.16);
   scene.add(fTop, fL, fR);
 
   const door3Pivot = new THREE.Group();
-  door3Pivot.position.set(DOOR3_WORLD_X - 0.66, 1.19, DOOR3_WORLD_Z + 0.08);
+  door3Pivot.position.set(DOOR3_WORLD_X - 0.66, 1.19, DOOR3_WORLD_Z + 0.2);
   const door3Mesh = new THREE.Mesh(new THREE.BoxGeometry(1.32, 2.32, 0.09), woodMat);
   door3Mesh.position.set(0.66, 0, 0);
   door3Mesh.userData = { interact: 'door3', room: 'room3' };
@@ -110,10 +113,27 @@ window.initRoom3 = function (ctx) {
     scene.add(l);
   });
 
+  // Live portal looking back out to the main maze / Door 3 when you turn around inside Room 3
+  const exitPortalRT = new THREE.WebGLRenderTarget(512, 512);
+  const exitPortalCam = new THREE.PerspectiveCamera(80, 1.32 / 2.24, 0.1, 60);
+  exitPortalCam.position.set(DOOR3_WORLD_X, 1.4, DOOR3_WORLD_Z + 3.2);
+  exitPortalCam.lookAt(DOOR3_WORLD_X, 1.25, DOOR3_WORLD_Z + 14.0);
+
+  const exitRecess = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.32, 2.24),
+    new THREE.MeshBasicMaterial({ map: exitPortalRT.texture })
+  );
+  exitRecess.position.set(ROOM3_CX, 1.15, ROOM3_START_Z + 0.04);
+  exitRecess.visible = false;
+  scene.add(exitRecess);
+
+  const exitPivot = new THREE.Group();
+  exitPivot.position.set(ROOM3_CX - 0.65, 1.15, ROOM3_START_Z + 0.1);
   const exitDoor = new THREE.Mesh(new THREE.BoxGeometry(1.3, 2.2, 0.1), darkWoodMat);
-  exitDoor.position.set(ROOM3_CX, 1.1, ROOM3_START_Z + 0.08);
+  exitDoor.position.set(0.65, 0, 0);
   exitDoor.userData = { interact: 'exitRoom3', room: 'room3' };
-  scene.add(exitDoor);
+  exitPivot.add(exitDoor);
+  scene.add(exitPivot);
   interactables.push(exitDoor);
 
   const vaultDoors = [];
@@ -193,16 +213,32 @@ window.initRoom3 = function (ctx) {
       halfW: TUNNEL_W / 2
     },
     renderPortal(renderer) {
-      if (!door3Open && Math.abs(door3Angle) < 0.03) {
-        door3Recess.visible = false;
-        return;
-      }
-      door3Recess.visible = false;
       const prevTarget = renderer.getRenderTarget();
-      renderer.setRenderTarget(door3PortalRT);
-      renderer.clear();
-      renderer.render(scene, door3PortalCam);
-      door3Recess.visible = true;
+
+      // Forward portal: outside maze -> Room 3 corridor
+      if (door3Open || Math.abs(door3Angle) >= 0.03) {
+        door3Recess.visible = false;
+        exitRecess.visible = false;
+        renderer.setRenderTarget(door3PortalRT);
+        renderer.clear();
+        renderer.render(scene, door3PortalCam);
+        door3Recess.visible = true;
+      } else {
+        door3Recess.visible = false;
+      }
+
+      // Reverse portal: inside Room 3 -> outside maze/lobby
+      if (exitOpen || Math.abs(exitAngle) >= 0.03) {
+        door3Recess.visible = false;
+        exitRecess.visible = false;
+        renderer.setRenderTarget(exitPortalRT);
+        renderer.clear();
+        renderer.render(scene, exitPortalCam);
+        exitRecess.visible = true;
+      } else {
+        exitRecess.visible = false;
+      }
+
       renderer.setRenderTarget(prevTarget);
     },
     isDoorOpenAt(x, z) {
@@ -212,11 +248,9 @@ window.initRoom3 = function (ctx) {
       return x >= TUNNEL_START_X - 0.3 && x <= TUNNEL_END_X && Math.abs(z - realDoorZ) < TUNNEL_W / 2;
     },
     checkRoomCollision(x, z, radius) {
-      // Inside the crouch tunnel to Room 4
       if (x >= TUNNEL_START_X - 0.5 && x <= TUNNEL_END_X) {
         return Math.abs(z - realDoorZ) <= TUNNEL_W / 2 - radius - 0.08;
       }
-      // Inside Room 3 main hall
       if (Math.abs(x - ROOM3_CX) > HALL_W / 2 - radius - 0.1) return false;
       if (z < ROOM3_START_Z + radius + 0.15) return false;
       if (z > ROOM3_START_Z + HALL_LEN - radius - 0.15) return false;
@@ -226,7 +260,8 @@ window.initRoom3 = function (ctx) {
       if (pendingExitTeleport) {
         pendingExitTeleport = false;
         camera.position.x = DOOR3_WORLD_X;
-        camera.position.z = DOOR3_WORLD_Z + 1.35;
+        camera.position.z = DOOR3_WORLD_Z + 1.65;
+        camera.rotation.y = 0; // face out into the main lobby
         if (typeof onExitRoom3 === 'function') onExitRoom3(camera);
         return;
       }
@@ -234,10 +269,11 @@ window.initRoom3 = function (ctx) {
       // Enter Room 3 from main maze
       const realDoor = vaultDoors[REAL_DOOR_INDEX];
       if (camera.position.x < 60 && door3Open &&
-          Math.abs(camera.position.x - DOOR3_WORLD_X) < 0.72 &&
-          camera.position.z > DOOR3_WORLD_Z - 0.4 && camera.position.z < DOOR3_WORLD_Z + 0.9) {
+          Math.abs(camera.position.x - DOOR3_WORLD_X) < 0.78 &&
+          camera.position.z > DOOR3_WORLD_Z - 0.4 && camera.position.z < DOOR3_WORLD_Z + 1.0) {
         camera.position.x = ROOM3_CX;
-        camera.position.z = ROOM3_START_Z + 1.2;
+        camera.position.z = ROOM3_START_Z + 1.6;
+        camera.rotation.y = Math.PI; // face down the 12-door corridor
         return;
       }
 
@@ -268,11 +304,17 @@ window.initRoom3 = function (ctx) {
         return;
       }
       if (type === 'exitRoom3') {
+        if (!exitOpen) {
+          exitOpen = true;
+          exitTargetAngle = -Math.PI * 0.62;
+          playCreak(false);
+          messageText = 'MAIN LOBBY VISIBLE — CLICK AGAIN TO EXIT';
+          messageTimer = 2.5;
+          return;
+        }
         playCreak(true);
-        messageText = 'RETURNING TO SECTOR 00...';
+        messageText = 'RETURNING TO MAIN LOBBY...';
         messageTimer = 1.5;
-        door3Open = true;
-        door3TargetAngle = -Math.PI * 0.68;
         pendingExitTeleport = true;
         return;
       }
@@ -295,7 +337,7 @@ window.initRoom3 = function (ctx) {
     getPrompt(target) {
       if (messageTimer > 0) return messageText;
       if (target === 'door3') return door3Open ? 'ENTER ROOM 03' : 'CLICK/TAP TO OPEN DOOR 03';
-      if (target === 'exitRoom3') return 'CLICK/TAP TO EXIT TO SECTOR 00';
+      if (target === 'exitRoom3') return exitOpen ? 'EXIT TO MAIN LOBBY' : 'CLICK/TAP TO OPEN EXIT DOOR';
       if (target && target.startsWith('vaultDoor_')) return 'CLICK/TAP TO OPEN DOOR';
       return '';
     },
@@ -303,6 +345,8 @@ window.initRoom3 = function (ctx) {
       if (messageTimer > 0) messageTimer -= dt;
       door3Angle += (door3TargetAngle - door3Angle) * Math.min(1, dt * 7);
       door3Pivot.rotation.y = door3Angle;
+      exitAngle += (exitTargetAngle - exitAngle) * Math.min(1, dt * 7);
+      exitPivot.rotation.y = exitAngle;
       for (const d of vaultDoors) {
         d.angle += (d.targetAngle - d.angle) * Math.min(1, dt * 7);
         d.pivot.rotation.y = d.angle;
