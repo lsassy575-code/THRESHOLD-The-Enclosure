@@ -3,8 +3,8 @@
 // Includes Main Lobby Door 04 at (28.0, 14.0) (north face of pillar MAP[4][7], facing -Z).
 // Two-way live 3D portals between Room 4 and the Main Lobby using hollow 3-bar frames,
 // synced door open/close state on both sides, synced winchCable, Experiment Results
-// leaderboard, aimable laser enlarger with dedicated FIRE / ACTIVATE button, and smooth
-// reverse shrink (no laser).
+// leaderboard, aimable laser enlarger with dedicated FIRE / ACTIVATE button, smooth
+// reverse shrink (no laser), enlargement hum SFX, and proximity sheep bleating.
 window.initRoom4 = function (ctx) {
   const {
     scene,
@@ -123,6 +123,70 @@ window.initRoom4 = function (ctx) {
     g.gain.exponentialRampToValueAtTime(0.001, now + SHRINK_DURATION);
     osc.connect(g); g.connect(audioCtx.destination);
     osc.start(now); osc.stop(now + SHRINK_DURATION + 0.05);
+  }
+
+  function playEnlargeHum() {
+    const audioCtx = getAudioCtx();
+    if (!audioCtx || isMuted()) return;
+    if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+    const now = audioCtx.currentTime;
+    const osc = audioCtx.createOscillator();
+    const osc2 = audioCtx.createOscillator();
+    const g = audioCtx.createGain();
+    osc.type = 'sawtooth';
+    osc2.type = 'sine';
+    osc.frequency.setValueAtTime(110, now);
+    osc.frequency.exponentialRampToValueAtTime(420, now + 2.35);
+    osc2.frequency.setValueAtTime(220, now);
+    osc2.frequency.exponentialRampToValueAtTime(840, now + 2.35);
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.085, now + 0.18);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 2.4);
+    osc.connect(g); osc2.connect(g); g.connect(audioCtx.destination);
+    osc.start(now); osc2.start(now);
+    osc.stop(now + 2.45); osc2.stop(now + 2.45);
+  }
+
+  let sheepBleatCooldown = 1.0;
+  function playSheepBleat() {
+    const audioCtx = getAudioCtx();
+    if (!audioCtx || isMuted()) return;
+    if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+    const now = audioCtx.currentTime;
+
+    const osc1 = audioCtx.createOscillator();
+    const osc2 = audioCtx.createOscillator();
+    const lfo = audioCtx.createOscillator();
+    const lfoGain = audioCtx.createGain();
+    const filter = audioCtx.createBiquadFilter();
+    const g = audioCtx.createGain();
+
+    osc1.type = 'sawtooth';
+    osc2.type = 'triangle';
+    const baseFreq = 295 + Math.random() * 55;
+    osc1.frequency.setValueAtTime(baseFreq, now);
+    osc1.frequency.exponentialRampToValueAtTime(baseFreq * 0.85, now + 0.55);
+    osc2.frequency.setValueAtTime(baseFreq * 1.98, now);
+    osc2.frequency.exponentialRampToValueAtTime(baseFreq * 1.7, now + 0.55);
+
+    lfo.frequency.value = 15.0;
+    lfoGain.gain.value = 26;
+    lfo.connect(lfoGain);
+    lfoGain.connect(osc1.frequency);
+    lfoGain.connect(osc2.frequency);
+
+    filter.type = 'bandpass';
+    filter.frequency.value = 860;
+    filter.Q.value = 1.9;
+
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.14, now + 0.05);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.58);
+
+    osc1.connect(filter); osc2.connect(filter);
+    filter.connect(g); g.connect(audioCtx.destination);
+    osc1.start(now); osc2.start(now); lfo.start(now);
+    osc1.stop(now + 0.64); osc2.stop(now + 0.64); lfo.stop(now + 0.64);
   }
 
   // ---------------------------------------------------------------------------
@@ -932,6 +996,19 @@ window.initRoom4 = function (ctx) {
       }
       waitingSheep1.rotation.y = Math.PI + Math.sin(tSec * 0.6) * 0.1;
 
+      // Both enlarged sheep bleat when the player walks near them
+      if (playerInRoom4 && activeCameraRef) {
+        sheepBleatCooldown -= dt;
+        const d1 = Math.hypot(activeCameraRef.position.x - waitingSheep1.position.x, activeCameraRef.position.z - waitingSheep1.position.z);
+        const d2 = assemblyState === 'done'
+          ? Math.hypot(activeCameraRef.position.x - activeSpecimen.position.x, activeCameraRef.position.z - activeSpecimen.position.z)
+          : 999;
+        if ((d1 < 3.8 || d2 < 3.8) && sheepBleatCooldown <= 0) {
+          playSheepBleat();
+          sheepBleatCooldown = 2.4 + Math.random() * 2.2;
+        }
+      }
+
       // One-shot tiny lamb assembly
       if (assemblyState !== 'idle' && assemblyState !== 'done') {
         assemblyTimer += dt;
@@ -960,6 +1037,7 @@ window.initRoom4 = function (ctx) {
           if (p >= 1) {
             assemblyState = 'enlarge';
             assemblyTimer = 0;
+            playEnlargeHum();
           }
         } else if (assemblyState === 'enlarge') {
           const p = Math.min(1, assemblyTimer / 2.4);
