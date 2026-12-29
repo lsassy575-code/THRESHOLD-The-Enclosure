@@ -186,11 +186,6 @@ window.initRoom3 = function (ctx) {
       topHeader.rotation.y = -Math.PI / 2;
       topHeader.position.set(wallX - 0.02, 1.11 + 1.11 / 2, dz);
       scene.add(topHeader);
-    } else {
-      const backing = new THREE.Mesh(new THREE.PlaneGeometry(1.26, 2.22), brickMat);
-      backing.rotation.y = isLeft ? Math.PI / 2 : -Math.PI / 2;
-      backing.position.set(wallX + (isLeft ? 0.02 : -0.02), 1.11, dz);
-      scene.add(backing);
     }
 
     const pivot = new THREE.Group();
