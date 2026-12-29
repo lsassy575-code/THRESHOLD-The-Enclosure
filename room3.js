@@ -1,7 +1,7 @@
 // room3.js — Seamless Room 03 module ("The Doorway Vault")
 // Door 3 mounted flush against the NORTH face of pillar (row 4, col 3 -> x=12, z=16, front face z=14)
 // Contains 12 doors: 11 dead ends, 1 real entrance into a crouch tunnel that slides & drops you into Room 1's inner ring.
-// Escaped flies burst out of the corridor portal when the real door is opened, then vanish to recycle.
+// Escaped flies burst out of the corridor portal when the real door is opened (or immediately if left open), then vanish to recycle.
 window.initRoom3 = function (ctx) {
   const { scene, makeWoodTexture, playCreak, onExitRoom3, onDropIntoRoom1 } = ctx;
 
@@ -251,7 +251,7 @@ window.initRoom3 = function (ctx) {
 
   // ---------------------------------------------------------------------------
   // Escaped Flies Swarm (armed by default on first visit + re-armed by Room 1;
-  // bursts out of the corridor portal when real door opens, then vanishes)
+  // bursts out of the corridor portal when real door opens, or immediately if left open)
   // ---------------------------------------------------------------------------
   const DOOR_FLY_COUNT = 110;
   const dFlyGeo = new THREE.BoxGeometry(0.05, 0.034, 0.05);
@@ -354,7 +354,14 @@ window.initRoom3 = function (ctx) {
       halfW: TUNNEL_W / 2
     },
     armTunnelFlies() {
-      doorFliesArmed = true;
+      const realDoor = vaultDoors[REAL_DOOR_INDEX];
+      if (realDoor && realDoor.open) {
+        // Door is already open — flies don't get caught behind it, they escape right through
+        if (!doorFliesActive) triggerDoorFliesBurst();
+        else doorFliesArmed = false;
+      } else {
+        doorFliesArmed = true;
+      }
     },
     isSliding() {
       return isAutoSliding;
@@ -506,6 +513,11 @@ window.initRoom3 = function (ctx) {
       for (const d of vaultDoors) {
         d.angle += (d.targetAngle - d.angle) * Math.min(1, dt * 7);
         d.pivot.rotation.y = d.angle;
+      }
+
+      // If flies are armed while the real door is left open, let them escape immediately
+      if (doorFliesArmed && !doorFliesActive && vaultDoors[REAL_DOOR_INDEX].open) {
+        triggerDoorFliesBurst();
       }
 
       if (doorFliesActive) {
