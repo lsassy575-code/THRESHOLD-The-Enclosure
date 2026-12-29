@@ -1,6 +1,7 @@
 // room1.js — Seamless Room 01 module ("The Enclosure")
 // Two-way live 3D RenderTarget portal + double-sided FEED trap + tunnel drop-in ceiling portal
 // + live Overseer Floor (Room 4) skylight portal + climbable rope escape + tunnel-linked shadow creature
+// + ordered Overseer release sequence (lower sheep -> retract rope -> seal hatch -> release/contain)
 window.initRoom1 = function (ctx) {
   const {
     scene,
@@ -41,14 +42,14 @@ window.initRoom1 = function (ctx) {
   const ROOM4_CX = 270.0;
   const ROOM4_CZ = 34.0;
 
-  // Fast sheep lifecycle timings (~42s to skylight open, 26s rope-climb window)
+  // Fast sheep lifecycle timings (~42s to skylight open, 26s hazmat/rope-climb window)
   const DECAY_TIME_SCALE = 1.0;
   const T_STARVE = 18;    // 0 -> 18s: starving to 0% health
   const T_SIDE = 22;      // 18 -> 22s: tips onto side (4s)
   const T_BACK = 26;      // 22 -> 26s: rolls onto back (4s)
   const T_SWARM = 38;     // 26 -> 38s: flies swarm & sheep turns black (12s)
   const T_DISPERSE = 42;  // 38 -> 42s: flies fly up into ceiling portal & skeleton reveals (4s)
-  const T_HAZMAT = 68;    // 42 -> 68s: skylight open & rope climb window (26s)
+  const T_HAZMAT = 68;    // 42 -> 68s: lower sheep -> retract rope -> seal hatch -> release
 
   let hatchOpen = false;
   let hatchAngle = 0;
@@ -76,6 +77,8 @@ window.initRoom1 = function (ctx) {
   let fallVelY = 0;
   let ropeSnapped = false;
   let activeCameraRef = null;
+  let playedRetractSound = false;
+  let playedSealSound = false;
 
   // Track one-shot sound triggers per cycle
   let playedCollapseSound = false;
@@ -688,7 +691,7 @@ window.initRoom1 = function (ctx) {
 
   const brightBeam = new THREE.Mesh(
     new THREE.ConeGeometry(2.8, 5.2, 24, 1, true),
-    new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.22, side: THREE.DoubleSide })
+    new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.12, side: THREE.DoubleSide })
   );
   brightBeam.position.set(RITUAL_CX, 2.5, RITUAL_CZ);
   overlordGroup.add(brightBeam);
@@ -774,7 +777,7 @@ window.initRoom1 = function (ctx) {
   trapDoorPivot.rotation.y = trapDoorAngle;
   scene.add(trapDoorPivot);
 
-  function resetCycleToAlive(snapped = false) {
+  function resetCycleToAlive(snapped = false, releaseOuter = false) {
     const nextSheep = (activeSheep === sheep1) ? sheep2 : sheep1;
     activeSheep.group.visible = false;
     activeSheep = nextSheep;
@@ -796,6 +799,8 @@ window.initRoom1 = function (ctx) {
     cyclePhase = 'alive';
     playedCollapseSound = false;
     playedScatterSound = false;
+    playedRetractSound = false;
+    playedSealSound = false;
     bleatTimer = 2.2;
     isClimbingRope = false;
     ropeSnapped = snapped;
@@ -805,6 +810,16 @@ window.initRoom1 = function (ctx) {
       trapDoorTargetAngle = DOOR_SEALED_ANGLE;
       hatchOpen = false;
       hatchTargetAngle = 0;
+    } else if (releaseOuter) {
+      // Only open the door AFTER sheep has dropped, rope retracted, and hatch sealed!
+      if (!creatureDone) creatureArmed = true;
+      trapDoorClosed = false;
+      trapDoorTargetAngle = DOOR_OPEN_ANGLE;
+      hatchOpen = true;
+      hatchTargetAngle = Math.PI * 0.68;
+      messageText = 'OVERLORDS RELEASED YOU — EXIT OPEN.';
+      messageTimer = 6.5;
+      playCreak(false);
     }
   }
 
@@ -828,6 +843,44 @@ window.initRoom1 = function (ctx) {
       sheepLight.color.setHex(0xc96f55);
       messageText = 'TRAPPED IN THE ENCLOSURE. WAIT FOR THE OVERLORDS.';
       messageTimer = 5.0;
+    },
+    // Driven in exact order by Room 4's Overseer terminal
+    overseerLowerSheep() {
+      const nextSheep = (activeSheep === sheep1) ? sheep2 : sheep1;
+      nextSheep.group.rotation.set(0, 0, 0);
+      nextSheep.woolMat.color.setHex(0xe6e0cf);
+      nextSheep.group.position.set(RITUAL_CX, 0, RITUAL_CZ);
+      nextSheep.group.visible = true;
+      skeletonGroup.visible = false;
+      activeSheep.group.visible = false;
+      activeSheep = nextSheep;
+    },
+    overseerRetractRope() {
+      rope.visible = false;
+      ropeHitbox.visible = false;
+    },
+    overseerSealHatch() {
+      overlordGroup.visible = false;
+      sheepLight.intensity = 0.85;
+      sheepLight.color.setHex(0xc96f55);
+    },
+    overseerRelease() {
+      trapDoorClosed = false;
+      trapDoorTargetAngle = DOOR_OPEN_ANGLE;
+      hatchOpen = true;
+      hatchTargetAngle = Math.PI * 0.68;
+      messageText = 'EXIT UNLOCKED.';
+      messageTimer = 4.0;
+      playCreak(false);
+    },
+    overseerContain() {
+      trapDoorClosed = true;
+      trapDoorTargetAngle = DOOR_SEALED_ANGLE;
+      hatchOpen = false;
+      hatchTargetAngle = 0;
+      trappedElapsed = 0;
+      cyclePhase = 'alive';
+      playSlamTrap();
     },
     isPlayerInInnerPen() {
       return playerInInnerPen;
@@ -935,6 +988,8 @@ window.initRoom1 = function (ctx) {
         trappedElapsed = 0;
         playedCollapseSound = false;
         playedScatterSound = false;
+        playedRetractSound = false;
+        playedSealSound = false;
         bleatTimer = 1.6;
         sheepLight.intensity = 0.85;
         sheepLight.color.setHex(0xc96f55);
@@ -949,7 +1004,7 @@ window.initRoom1 = function (ctx) {
         playSheepBleat(false);
         messageText = playerInInnerPen ? 'FEEDING DOES NOTHING...' : 'SHEEP FED (+HEALTH)';
         messageTimer = 1.8;
-      } else if (type === 'climbRope' && cyclePhase === 'hazmat' && playerInInnerPen && !isClimbingRope && !ropeSnapped) {
+      } else if (type === 'climbRope' && cyclePhase === 'hazmat' && playerInInnerPen && !isClimbingRope && !ropeSnapped && rope.visible) {
         isClimbingRope = true;
         isFallingFromRope = false;
         climbY = activeCameraRef ? activeCameraRef.position.y : STAND_Y;
@@ -960,7 +1015,7 @@ window.initRoom1 = function (ctx) {
     },
     getPrompt(target) {
       if (messageTimer > 0) return messageText;
-      if (target === 'climbRope' && cyclePhase === 'hazmat' && playerInInnerPen && !isClimbingRope) {
+      if (target === 'climbRope' && cyclePhase === 'hazmat' && playerInInnerPen && !isClimbingRope && rope.visible) {
         return 'CLICK/TAP TO CLIMB ROPE';
       }
       if (target === 'hatch') return hatchOpen ? 'CLICK/TAP TO CLOSE (C TO CROUCH)' : 'CLICK/TAP TO OPEN HATCH';
@@ -1142,7 +1197,6 @@ window.initRoom1 = function (ctx) {
           }
         }
         updateFlyAudio(0, tSec, isMuted());
-        // Funnel dispersing flies straight up into the ceiling tunnel-drop portal
         const targetX = RITUAL_CX;
         const targetY = roomH - 0.04;
         const targetZ = RITUAL_CZ + 1.35;
@@ -1165,13 +1219,9 @@ window.initRoom1 = function (ctx) {
       } else if (trappedElapsed >= T_DISPERSE && trappedElapsed < T_HAZMAT) {
         if (cyclePhase !== 'hazmat') {
           cyclePhase = 'hazmat';
-          if (!creatureDone) creatureArmed = true;
-          if (!playerInInnerPen) {
-            trapDoorClosed = false;
-            trapDoorTargetAngle = DOOR_OPEN_ANGLE;
-            hatchOpen = true;
-            hatchTargetAngle = Math.PI * 0.68;
-          }
+          playedRetractSound = false;
+          playedSealSound = false;
+          // Door stays CLOSED until sheep lowers -> rope retracts -> hatch seals!
           overlordGroup.visible = true;
           rope.visible = true;
           ropeHitbox.visible = true;
@@ -1185,37 +1235,65 @@ window.initRoom1 = function (ctx) {
           sheepLight.intensity = 4.2;
           messageText = playerInInnerPen
             ? 'THE SKYLIGHT IS OPEN — CLIMB THE ROPE!'
-            : 'OVERLORDS RELEASED YOU — EXIT OPEN.';
-          messageTimer = 6.5;
-          playCreak(false);
+            : 'OVERLORDS ARE LOWERING A NEW SHEEP...';
+          messageTimer = 5.5;
           playOverlordDrone();
         }
         const p = (trappedElapsed - T_DISPERSE) / (T_HAZMAT - T_DISPERSE);
         const nextSheep = (activeSheep === sheep1) ? sheep2 : sheep1;
-        nextSheep.group.position.y = 3.6 * (1 - p);
-        rope.position.y = 2.7 + (1 - p) * 0.8;
-        ropeHitbox.position.y = rope.position.y;
-        boneMat.opacity = Math.max(0, 1 - p * 1.35);
-        if (boneMat.opacity <= 0) skeletonGroup.visible = false;
+
+        if (p < 0.72) {
+          // Stage 1: Lower new sheep down on the rope
+          const lp = p / 0.72;
+          nextSheep.group.position.y = 3.6 * (1 - lp);
+          rope.position.y = 2.7 + (1 - lp) * 0.8;
+          ropeHitbox.position.y = rope.position.y;
+          boneMat.opacity = Math.max(0, 1 - lp * 1.45);
+          if (boneMat.opacity <= 0) skeletonGroup.visible = false;
+        } else if (p < 0.86) {
+          // Stage 2: Sheep is on the ground, rope retracts back up
+          nextSheep.group.position.y = 0;
+          skeletonGroup.visible = false;
+          if (!playedRetractSound) {
+            playedRetractSound = true;
+            playCreak(false);
+            if (isClimbingRope) {
+              isClimbingRope = false;
+              isFallingFromRope = true;
+              fallVelY = 0;
+              playRopeSnap();
+              messageText = 'ROPE CUT! TRY AGAIN.';
+              messageTimer = 4.0;
+            }
+          }
+          const rp = (p - 0.72) / 0.14;
+          rope.position.y = 2.7 + rp * 4.2;
+          ropeHitbox.position.y = rope.position.y;
+        } else {
+          // Stage 3: Skylight seals and bright light shuts off
+          nextSheep.group.position.y = 0;
+          rope.visible = false;
+          ropeHitbox.visible = false;
+          if (!playedSealSound) {
+            playedSealSound = true;
+            overlordGroup.visible = false;
+            sheepLight.intensity = 0.85;
+            sheepLight.color.setHex(0xc96f55);
+            playSlamTrap();
+          }
+        }
 
         radioBeepTimer -= dt;
-        if (radioBeepTimer <= 0) {
+        if (radioBeepTimer <= 0 && overlordGroup.visible) {
           radioBeepTimer = 2.8 + Math.random() * 2.5;
           playRadioChatter();
         }
       } else if (trappedElapsed >= T_HAZMAT && cyclePhase === 'hazmat') {
-        if (isClimbingRope) {
-          isClimbingRope = false;
-          isFallingFromRope = true;
-          fallVelY = 0;
-          playRopeSnap();
-          playSlamTrap();
-          messageText = 'ROPE CUT! TRY AGAIN.';
-          messageTimer = 4.0;
-          resetCycleToAlive(true);
+        if (playerInInnerPen) {
+          resetCycleToAlive(ropeSnapped, false);
         } else {
-          resetCycleToAlive(false);
-          playCreak(true);
+          // Outer-ring player: release ONLY now that the hatch has sealed
+          resetCycleToAlive(false, true);
         }
       }
     }
