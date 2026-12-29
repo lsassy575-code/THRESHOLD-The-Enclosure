@@ -43,45 +43,25 @@ window.initRoom1 = function (ctx) {
   const darkWoodMat = new THREE.MeshStandardMaterial({ map: makeWoodTexture('#332415'), roughness: 0.95 });
 
   // ---------------------------------------------------------------------------
-  // Hatch in the First Room Wall (with perspective wooden crawlspace peek)
+  // Hatch in the First Room Wall + Real 3D Tunnel Hallway Behind Opening
   // ---------------------------------------------------------------------------
-  function makeTunnelPeekTexture() {
-    const c = document.createElement('canvas');
-    c.width = 256; c.height = 256;
-    const ctx2d = c.getContext('2d');
-
-    // Deep warm interior glow at the far end (hinting at Room 01)
-    const g = ctx2d.createRadialGradient(128, 134, 8, 128, 134, 150);
-    g.addColorStop(0, '#ffd894');
-    g.addColorStop(0.28, '#7a5828');
-    g.addColorStop(0.65, '#2b1e10');
-    g.addColorStop(1, '#140e07');
-    ctx2d.fillStyle = g;
-    ctx2d.fillRect(0, 0, 256, 256);
-
-    // Subtle perspective wood beams converging to the center
-    ctx2d.strokeStyle = 'rgba(15, 10, 5, 0.55)';
-    ctx2d.lineWidth = 3;
-    [[0, 0], [256, 0], [0, 256], [256, 256]].forEach(([x, y]) => {
-      ctx2d.beginPath(); ctx2d.moveTo(x, y); ctx2d.lineTo(128, 134); ctx2d.stroke();
-    });
-
-    // Outer receding frame rings for depth
-    [0.25, 0.5, 0.75].forEach(s => {
-      const m = 128 * (1 - s);
-      ctx2d.strokeRect(m, m, 256 * s, 256 * s);
-    });
-
-    return new THREE.CanvasTexture(c);
-  }
-
-  const hatchRecess = new THREE.Mesh(
-    new THREE.PlaneGeometry(1.18, 1.24),
-    new THREE.MeshBasicMaterial({ map: makeTunnelPeekTexture() })
-  );
-  hatchRecess.rotation.y = Math.PI;
-  hatchRecess.position.set(HATCH_WORLD_X, 0.62, HATCH_WORLD_Z - 0.02);
-  scene.add(hatchRecess);
+  const pDepth = 4.2, pW = 1.24, pH = 1.28;
+  const pMat = new THREE.MeshStandardMaterial({ map: makeWoodTexture('#3b311f'), roughness: 0.98 });
+  const pFloor = new THREE.Mesh(new THREE.PlaneGeometry(pW, pDepth), pMat);
+  pFloor.rotation.x = -Math.PI / 2;
+  pFloor.position.set(HATCH_WORLD_X, 0.02, HATCH_WORLD_Z + pDepth / 2);
+  const pCeil = new THREE.Mesh(new THREE.PlaneGeometry(pW, pDepth), pMat);
+  pCeil.rotation.x = Math.PI / 2;
+  pCeil.position.set(HATCH_WORLD_X, pH, HATCH_WORLD_Z + pDepth / 2);
+  const pLeft = new THREE.Mesh(new THREE.PlaneGeometry(pDepth, pH), pMat);
+  pLeft.rotation.y = Math.PI / 2;
+  pLeft.position.set(HATCH_WORLD_X - pW / 2, pH / 2, HATCH_WORLD_Z + pDepth / 2);
+  const pRight = new THREE.Mesh(new THREE.PlaneGeometry(pDepth, pH), pMat);
+  pRight.rotation.y = -Math.PI / 2;
+  pRight.position.set(HATCH_WORLD_X + pW / 2, pH / 2, HATCH_WORLD_Z + pDepth / 2);
+  const pLight = new THREE.PointLight(0xffd28a, 1.5, 6.5, 1.5);
+  pLight.position.set(HATCH_WORLD_X, pH * 0.65, HATCH_WORLD_Z + pDepth - 0.5);
+  scene.add(pFloor, pCeil, pLeft, pRight, pLight);
 
   const frameBarH = new THREE.BoxGeometry(1.38, 0.12, 0.14);
   const frameBarV = new THREE.BoxGeometry(0.12, 1.34, 0.14);
