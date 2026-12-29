@@ -1,7 +1,7 @@
 // room3.js — Seamless Room 03 module ("The Doorway Vault")
 // Door 3 mounted flush against the NORTH face of pillar (row 4, col 3 -> x=12, z=16, front face z=14)
-// Contains 12 doors: 11 dead ends, 1 real entrance into a crouch tunnel that drops into Room 1's inner ring.
-// Escaped flies from Room 1 burst out when the real door is opened, then vanish to recycle on the next trap cycle.
+// Contains 12 doors: 11 dead ends, 1 real entrance into a crouch tunnel that drops you into Room 1's inner ring.
+// Escaped flies burst out of the corridor portal when the real door is opened, then vanish to recycle.
 window.initRoom3 = function (ctx) {
   const { scene, makeWoodTexture, playCreak, onExitRoom3, onDropIntoRoom1 } = ctx;
 
@@ -21,6 +21,7 @@ window.initRoom3 = function (ctx) {
   const REAL_DOOR_INDEX = 7; // right side, 2nd slot from front (0..5 left, 6..11 right)
   const TUNNEL_START_X = HALL_RIGHT_X + 0.12;
   const TUNNEL_END_X = 222.0;
+  const TUNNEL_DROP_X = HALL_RIGHT_X + 2.2; // fall in after just a short crawl
   const TUNNEL_H = 1.35;
   const TUNNEL_W = 1.24;
 
@@ -36,7 +37,6 @@ window.initRoom3 = function (ctx) {
   let exitDoorAngle = 0;
   let exitDoorTargetAngle = 0;
 
-  let tunnelEntered = false;
   let messageText = '';
   let messageTimer = 0;
 
@@ -245,14 +245,14 @@ window.initRoom3 = function (ctx) {
   scene.add(tunnelLight);
 
   // ---------------------------------------------------------------------------
-  // Escaped Flies Swarm (armed by Room 1; bursts out when real door opens,
-  // then vanishes cleanly so it can be recycled when the trap is sprung again)
+  // Escaped Flies Swarm (armed by default on first visit + re-armed by Room 1;
+  // bursts out of the corridor portal when real door opens, then vanishes)
   // ---------------------------------------------------------------------------
   const DOOR_FLY_COUNT = 110;
   const dFlyGeo = new THREE.BoxGeometry(0.05, 0.034, 0.05);
   const dFlyMat = new THREE.MeshBasicMaterial({ color: 0x050505 });
   const doorFlies = [];
-  let doorFliesArmed = false;
+  let doorFliesArmed = true;
   let doorFliesActive = false;
 
   for (let i = 0; i < DOOR_FLY_COUNT; i++) {
@@ -433,16 +433,9 @@ window.initRoom3 = function (ctx) {
         return;
       }
 
-      if (!tunnelEntered && camera.position.x > HALL_RIGHT_X + 0.4 && camera.position.x < TUNNEL_END_X &&
+      // Drop straight into Room 1's inner sheep pen just a short crawl into the tunnel
+      if (camera.position.x >= TUNNEL_DROP_X && camera.position.x < 250 &&
           Math.abs(camera.position.z - realDoorZ) < 0.75) {
-        tunnelEntered = true;
-        messageText = 'KEEP CRAWLING...';
-        messageTimer = 2.5;
-      }
-
-      if (camera.position.x >= TUNNEL_END_X - 1.1 && camera.position.x < 250 &&
-          Math.abs(camera.position.z - realDoorZ) < 0.75) {
-        tunnelEntered = false;
         if (typeof onDropIntoRoom1 === 'function') {
           onDropIntoRoom1(camera);
         }
