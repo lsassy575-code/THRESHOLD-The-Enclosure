@@ -18,10 +18,10 @@ window.initRoom3 = function (ctx) {
 
   // Tunnel leading from the single real door into Room 4
   const REAL_DOOR_INDEX = 7; // right side, 2nd slot from front (0..5 left, 6..11 right)
-  const TUNNEL_START_X = HALL_RIGHT_X + 0.12; // tucked slightly behind the hall wall so nothing pokes through
+  const TUNNEL_START_X = HALL_RIGHT_X + 0.12;
   const TUNNEL_END_X = 222.0;
   const TUNNEL_H = 1.35;
-  const TUNNEL_W = 1.24; // matched to door width so edges never clip past the door frame
+  const TUNNEL_W = 1.24;
 
   let door3Open = false;
   let door3Angle = 0;
@@ -120,7 +120,6 @@ window.initRoom3 = function (ctx) {
   // ---------------------------------------------------------------------------
   const exitPortalRT = new THREE.WebGLRenderTarget(1024, 1024);
   const exitPortalCam = new THREE.PerspectiveCamera(78, 1.36 / 2.38, 0.1, 60);
-  // Look straight out from Door 3's north face (-Z) into the yellow maze
   exitPortalCam.position.set(DOOR3_WORLD_X, 1.45, DOOR3_WORLD_Z - 0.25);
   exitPortalCam.lookAt(DOOR3_WORLD_X, 1.35, DOOR3_WORLD_Z - 12.0);
 
@@ -169,13 +168,30 @@ window.initRoom3 = function (ctx) {
     const isReal = i === REAL_DOOR_INDEX;
     if (isReal) realDoorZ = dz;
 
-    const backing = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.26, 2.22),
-      isReal ? new THREE.MeshBasicMaterial({ color: 0x060504 }) : brickMat
-    );
-    backing.rotation.y = isLeft ? Math.PI / 2 : -Math.PI / 2;
-    backing.position.set(wallX + (isLeft ? 0.02 : -0.02), 1.11, dz);
-    scene.add(backing);
+    if (isReal) {
+      // Bottom half: solid black crawl tunnel opening
+      const bottomBlack = new THREE.Mesh(
+        new THREE.PlaneGeometry(1.26, 1.11),
+        new THREE.MeshBasicMaterial({ color: 0x060504 })
+      );
+      bottomBlack.rotation.y = -Math.PI / 2;
+      bottomBlack.position.set(wallX - 0.02, 1.11 / 2, dz);
+      scene.add(bottomBlack);
+
+      // Top half: matching wall panel
+      const topHeader = new THREE.Mesh(
+        new THREE.PlaneGeometry(1.26, 1.11),
+        hallWallMat
+      );
+      topHeader.rotation.y = -Math.PI / 2;
+      topHeader.position.set(wallX - 0.02, 1.11 + 1.11 / 2, dz);
+      scene.add(topHeader);
+    } else {
+      const backing = new THREE.Mesh(new THREE.PlaneGeometry(1.26, 2.22), brickMat);
+      backing.rotation.y = isLeft ? Math.PI / 2 : -Math.PI / 2;
+      backing.position.set(wallX + (isLeft ? 0.02 : -0.02), 1.11, dz);
+      scene.add(backing);
+    }
 
     const pivot = new THREE.Group();
     pivot.position.set(wallX + (isLeft ? 0.08 : -0.08), 1.1, dz - 0.62);
@@ -207,7 +223,7 @@ window.initRoom3 = function (ctx) {
   }
 
   // ---------------------------------------------------------------------------
-  // Crouch Tunnel from the Single Real Door -> Room 4 (tucked cleanly behind wall)
+  // Crouch Tunnel from the Single Real Door -> Room 4
   // ---------------------------------------------------------------------------
   const tunnelLen = TUNNEL_END_X - TUNNEL_START_X;
   const tunnelCenterX = TUNNEL_START_X + tunnelLen / 2;
@@ -233,8 +249,8 @@ window.initRoom3 = function (ctx) {
 
   scene.add(tFloor, tCeil, tWallN, tWallS, tBack);
 
-  const tunnelLight = new THREE.PointLight(0xa89b6e, 0.85, 14, 1.4);
-  tunnelLight.position.set(tunnelCenterX, TUNNEL_H - 0.2, realDoorZ);
+  const tunnelLight = new THREE.PointLight(0xd9cfa2, 1.35, 18, 1.25);
+  tunnelLight.position.set(TUNNEL_START_X + 3.0, TUNNEL_H - 0.18, realDoorZ);
   scene.add(tunnelLight);
 
   return {
@@ -282,20 +298,17 @@ window.initRoom3 = function (ctx) {
       const realDoor = vaultDoors[REAL_DOOR_INDEX];
       const inTunnelZ = Math.abs(z - realDoorZ) <= TUNNEL_W / 2 - radius - 0.04;
 
-      // Inside the crouch tunnel (or crossing the open doorway threshold)
       if (x >= HALL_RIGHT_X - radius - 0.1 && x <= TUNNEL_END_X - radius - 0.1) {
         if (!realDoor.open) return false;
         return inTunnelZ;
       }
 
-      // Inside Room 3 main hall
       if (Math.abs(x - ROOM3_CX) > HALL_W / 2 - radius - 0.1) return false;
       if (z < ROOM3_START_Z + radius + 0.15) return false;
       if (z > ROOM3_START_Z + HALL_LEN - radius - 0.15) return false;
       return true;
     },
     handleTransition(camera) {
-      // Enter Room 3 from main maze (north side, z < 14.0)
       if (camera.position.x < 60 && door3Open &&
           Math.abs(camera.position.x - DOOR3_WORLD_X) < 0.72 &&
           camera.position.z < DOOR3_WORLD_Z + 0.4 && camera.position.z > DOOR3_WORLD_Z - 0.9) {
@@ -306,7 +319,6 @@ window.initRoom3 = function (ctx) {
         return;
       }
 
-      // Exit Room 3 back to main maze through the opened exit door
       if (camera.position.x > 180 && exitDoorOpen &&
           Math.abs(camera.position.x - ROOM3_CX) < 0.75 &&
           camera.position.z < ROOM3_START_Z + 0.85) {
@@ -316,7 +328,6 @@ window.initRoom3 = function (ctx) {
         return;
       }
 
-      // First-time tunnel entry message (no one-way teleport trap!)
       if (!tunnelEntered && camera.position.x > HALL_RIGHT_X + 0.4 &&
           Math.abs(camera.position.z - realDoorZ) < 0.75) {
         tunnelEntered = true;
