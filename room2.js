@@ -1,10 +1,10 @@
 // room2.js — Seamless Room 02 module ("The Hall of Dead Ends")
-// Accessible from the start; creature footprints reveal after Room 1's post-sequence dash
+// Door 2 mounted flush against the maze wall at (28.0, 18.0) behind the player spawn
 window.initRoom2 = function (ctx) {
   const { scene, makeWoodTexture, playCreak } = ctx;
 
-  // Door 2 location in the main yellow maze (to the right of Room 1's hatch)
-  const DOOR2_WORLD_X = 24.0;
+  // Door 2 location in the main yellow maze: flush against wall tile (row 4, col 7 -> x=28, z=16, front face z=18)
+  const DOOR2_WORLD_X = 28.0;
   const DOOR2_WORLD_Z = 18.0;
 
   // Isolated Room 2 coordinates
@@ -31,26 +31,25 @@ window.initRoom2 = function (ctx) {
   const interactables = [];
 
   // ---------------------------------------------------------------------------
-  // Door 2 Entrance in the Main Maze
+  // Door 2 Entrance in the Main Maze (flush against wall face z = 18.0, facing +Z)
   // ---------------------------------------------------------------------------
   const door2Recess = new THREE.Mesh(
     new THREE.PlaneGeometry(1.36, 2.38),
     new THREE.MeshBasicMaterial({ color: 0x0a0907 })
   );
-  door2Recess.rotation.y = Math.PI;
-  door2Recess.position.set(DOOR2_WORLD_X, 1.19, DOOR2_WORLD_Z - 0.02);
+  door2Recess.position.set(DOOR2_WORLD_X, 1.19, DOOR2_WORLD_Z + 0.02);
   scene.add(door2Recess);
 
   const fTop = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.14, 0.16), darkWoodMat);
-  fTop.position.set(DOOR2_WORLD_X, 2.42, DOOR2_WORLD_Z - 0.05);
+  fTop.position.set(DOOR2_WORLD_X, 2.42, DOOR2_WORLD_Z + 0.05);
   const fL = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.48, 0.16), darkWoodMat);
-  fL.position.set(DOOR2_WORLD_X - 0.73, 1.24, DOOR2_WORLD_Z - 0.05);
+  fL.position.set(DOOR2_WORLD_X - 0.73, 1.24, DOOR2_WORLD_Z + 0.05);
   const fR = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.48, 0.16), darkWoodMat);
-  fR.position.set(DOOR2_WORLD_X + 0.73, 1.24, DOOR2_WORLD_Z - 0.05);
+  fR.position.set(DOOR2_WORLD_X + 0.73, 1.24, DOOR2_WORLD_Z + 0.05);
   scene.add(fTop, fL, fR);
 
   const door2Pivot = new THREE.Group();
-  door2Pivot.position.set(DOOR2_WORLD_X - 0.66, 1.19, DOOR2_WORLD_Z - 0.08);
+  door2Pivot.position.set(DOOR2_WORLD_X - 0.66, 1.19, DOOR2_WORLD_Z + 0.08);
   const door2Mesh = new THREE.Mesh(new THREE.BoxGeometry(1.32, 2.32, 0.09), woodMat);
   door2Mesh.position.set(0.66, 0, 0);
   door2Mesh.userData = { interact: 'door2', room: 'room2' };
@@ -58,7 +57,7 @@ window.initRoom2 = function (ctx) {
     new THREE.SphereGeometry(0.065, 12, 12),
     new THREE.MeshStandardMaterial({ color: 0xb89b4d, metalness: 0.7, roughness: 0.3 })
   );
-  door2Knob.position.set(1.12, -0.08, -0.08);
+  door2Knob.position.set(1.12, -0.08, 0.08);
   door2Knob.userData = { interact: 'door2', room: 'room2' };
   door2Pivot.add(door2Mesh, door2Knob);
   scene.add(door2Pivot);
@@ -137,7 +136,7 @@ window.initRoom2 = function (ctx) {
 
     pivot.add(doorMesh, knob);
     scene.add(pivot);
-    interactables.push(door2Mesh, doorMesh, knob);
+    interactables.push(doorMesh, knob);
 
     hallDoors.push({
       id: `hallDoor_${i}`,
@@ -164,11 +163,9 @@ window.initRoom2 = function (ctx) {
 
   function makeFootprint(x, z, rotY) {
     const g = new THREE.Group();
-    // Heel pad
     const heel = new THREE.Mesh(new THREE.CircleGeometry(0.08, 8), printMat);
     heel.rotation.x = -Math.PI / 2;
     g.add(heel);
-    // Three splayed toes
     [-0.45, 0, 0.45].forEach((a) => {
       const toe = new THREE.Mesh(new THREE.PlaneGeometry(0.045, 0.14), printMat);
       toe.rotation.x = -Math.PI / 2;
@@ -181,14 +178,14 @@ window.initRoom2 = function (ctx) {
     return g;
   }
 
-  // Trail in the main maze from Room 1 pillar toward Door 2
-  const mazeSteps = 7;
+  // Trail in the main maze from Room 1 hatch area straight toward Door 2 on the wall (28.0, 18.0)
+  const mazeSteps = 10;
   for (let i = 0; i < mazeSteps; i++) {
     const t = i / (mazeSteps - 1);
     const side = (i % 2 === 0 ? -0.18 : 0.18);
     const fx = 20.0 + t * (DOOR2_WORLD_X - 20.0);
-    const fz = 19.6 + t * (DOOR2_WORLD_Z - 19.6) + side;
-    footprintGroup.add(makeFootprint(fx, fz, -Math.atan2(DOOR2_WORLD_X - 20.0, 19.6 - DOOR2_WORLD_Z)));
+    const fz = 20.4 + t * (DOOR2_WORLD_Z + 0.5 - 20.4) + side;
+    footprintGroup.add(makeFootprint(fx, fz, -Math.atan2(DOOR2_WORLD_X - 20.0, 20.4 - (DOOR2_WORLD_Z + 0.5))));
   }
 
   // Trail inside Room 2 curving straight up to the real door (left side, 3rd door)
@@ -224,7 +221,7 @@ window.initRoom2 = function (ctx) {
     handleTransition(camera) {
       if (camera.position.x < 40 && door2Open &&
           Math.abs(camera.position.x - DOOR2_WORLD_X) < 0.72 &&
-          camera.position.z > DOOR2_WORLD_Z - 0.4 && camera.position.z < DOOR2_WORLD_Z + 0.6) {
+          camera.position.z > DOOR2_WORLD_Z - 0.4 && camera.position.z < DOOR2_WORLD_Z + 0.9) {
         camera.position.x = ROOM2_CX;
         camera.position.z = ROOM2_START_Z + 1.2;
       }
@@ -232,7 +229,7 @@ window.initRoom2 = function (ctx) {
     triggerInteract(type) {
       if (type === 'door2') {
         door2Open = !door2Open;
-        door2TargetAngle = door2Open ? Math.PI * 0.68 : 0;
+        door2TargetAngle = door2Open ? -Math.PI * 0.68 : 0;
         playCreak(!door2Open);
         if (door2Open && !footprintsRevealed) {
           messageText = 'ROOM 02 — SOMETHING WAS HERE.';
@@ -242,11 +239,10 @@ window.initRoom2 = function (ctx) {
       }
       if (type === 'exitRoom2') {
         playCreak(true);
-        // Sends player back outside Door 2 in the main maze
         messageText = 'RETURNING TO SECTOR 00...';
         messageTimer = 1.5;
         door2Open = true;
-        door2TargetAngle = Math.PI * 0.68;
+        door2TargetAngle = -Math.PI * 0.68;
         return;
       }
       const d = hallDoors.find(item => item.id === type);
