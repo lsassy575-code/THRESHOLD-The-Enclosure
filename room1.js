@@ -22,9 +22,16 @@ window.initRoom1 = function (ctx) {
   let hatchOpen = false;
   let hatchAngle = 0;
   let hatchTargetAngle = 0;
+
+  // Negative Y-rotation swings the door INWARD (+Z) across the narrow ring corridor
+  // toward the inner fence, leaving the tunnel entrance behind it completely clear.
+  // Pushing it swings it to 0, sealing the outer entrance gap behind you.
+  const DOOR_OPEN_ANGLE = -Math.PI * 0.48;
+  const DOOR_SEALED_ANGLE = 0;
   let trapDoorClosed = false;
-  let trapDoorAngle = Math.PI * 0.52;
-  let trapDoorTargetAngle = Math.PI * 0.52;
+  let trapDoorAngle = DOOR_OPEN_ANGLE;
+  let trapDoorTargetAngle = DOOR_OPEN_ANGLE;
+
   let playerInsideRing = false;
   let trappedElapsed = 0;
   let cyclePhase = 'alive'; // alive | dying_side | dying_back | swarm | disperse | hazmat | done
@@ -179,7 +186,6 @@ window.initRoom1 = function (ctx) {
   brightBeam.position.set(RITUAL_CX, 2.5, RITUAL_CZ);
   overlordGroup.add(brightBeam);
 
-  // Bright skylight opening above
   const skylight = new THREE.Mesh(
     new THREE.CircleGeometry(2.1, 24),
     new THREE.MeshBasicMaterial({ color: 0xfffdf2, side: THREE.DoubleSide })
@@ -231,14 +237,18 @@ window.initRoom1 = function (ctx) {
     scene.add(pole);
   }
 
-  // The ONE Trap Door hung inward across the narrow ring path
+  // The ONE Trap Door:
+  // Hinged on the left edge of the outer fence entrance gap (RITUAL_CX - 0.72, OUTER_FENCE_R).
+  // At DOOR_OPEN_ANGLE (-Math.PI * 0.48) it hangs INWARD (+Z) across the narrow ring corridor
+  // resting near the inner fence. Pushing it swings it to 0, sealing the outer entrance gap.
   const trapDoorPivot = new THREE.Group();
-  trapDoorPivot.position.set(RITUAL_CX - 0.7, 1.35, RITUAL_CZ - OUTER_FENCE_R);
-  const trapDoorMesh = new THREE.Mesh(new THREE.BoxGeometry(1.4, 2.7, 0.12), woodMat);
-  trapDoorMesh.position.set(0.7, 0, 0);
+  trapDoorPivot.position.set(RITUAL_CX - 0.72, 1.35, RITUAL_CZ - OUTER_FENCE_R);
+  const trapDoorWidth = OUTER_FENCE_R - INNER_FENCE_R;
+  const trapDoorMesh = new THREE.Mesh(new THREE.BoxGeometry(trapDoorWidth, 2.7, 0.12), woodMat);
+  trapDoorMesh.position.set(trapDoorWidth / 2, 0, 0);
   trapDoorMesh.userData = { interact: 'trapDoor' };
-  const trapDoorBar = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.14, 0.18), darkWoodMat);
-  trapDoorBar.position.set(0.7, 0.1, 0);
+  const trapDoorBar = new THREE.Mesh(new THREE.BoxGeometry(trapDoorWidth - 0.04, 0.14, 0.18), darkWoodMat);
+  trapDoorBar.position.set(trapDoorWidth / 2, 0.1, 0);
   trapDoorBar.userData = { interact: 'trapDoor' };
   trapDoorPivot.add(trapDoorMesh, trapDoorBar);
   trapDoorPivot.rotation.y = trapDoorAngle;
@@ -288,7 +298,7 @@ window.initRoom1 = function (ctx) {
         playCreak(!hatchOpen);
       } else if (type === 'trapDoor' && !trapDoorClosed && cyclePhase === 'alive') {
         trapDoorClosed = true;
-        trapDoorTargetAngle = 0;
+        trapDoorTargetAngle = DOOR_SEALED_ANGLE;
         hatchOpen = false;
         hatchTargetAngle = 0;
         sheepLight.intensity = 0.85;
@@ -367,7 +377,7 @@ window.initRoom1 = function (ctx) {
         if (cyclePhase !== 'hazmat') {
           cyclePhase = 'hazmat';
           trapDoorClosed = false;
-          trapDoorTargetAngle = Math.PI * 0.52;
+          trapDoorTargetAngle = DOOR_OPEN_ANGLE;
           hatchOpen = true;
           hatchTargetAngle = Math.PI * 0.68;
           overlordGroup.visible = true;
