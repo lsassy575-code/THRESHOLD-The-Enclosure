@@ -564,12 +564,11 @@
     playSlamTrap,
     get audioCtx() { return audioCtx; },
     isMuted: () => isMuted,
-    onDropBackToRoom1: (cam) => { if (room1 && room1.dropIntoInnerPen) room1.dropIntoInnerPen(cam); },
-    onLowerSheep: () => { if (room1 && room1.overseerLowerSheep) room1.overseerLowerSheep(); },
-    onRetractRope: () => { if (room1 && room1.overseerRetractRope) room1.overseerRetractRope(); },
-    onSealHatch: () => { if (room1 && room1.overseerSealHatch) room1.overseerSealHatch(); },
-    onReleaseSubject: () => { if (room1 && room1.overseerRelease) room1.overseerRelease(); },
-    onContainSubject: () => { if (room1 && room1.overseerContain) room1.overseerContain(); }
+    getRoom1Stats: () => (room1 && room1.getExperimentStats ? room1.getExperimentStats() : null),
+    onSetLook: (newYaw, newPitch) => {
+      yaw = newYaw;
+      pitch = newPitch;
+    }
   }) : null;
 
   // Initialize Room 2 before Room 1 so Room 1 can trigger creature footprints
