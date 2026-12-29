@@ -3,7 +3,7 @@
 // Includes Main Lobby Door 04 at (28.0, 14.0) (north face of pillar MAP[4][7], facing -Z).
 // Two-way live 3D portals between Room 4 and the Main Lobby using hollow 3-bar frames,
 // synced door open/close state on both sides, synced winchCable, LIVE Supabase
-// Experiment Results leaderboard (with 2-minute 3-letter arcade tag window),
+// Experiment Results leaderboard (with auto-applied start-screen tag + 2-minute edit window),
 // aimable laser enlarger with dedicated FIRE / ACTIVATE button, smooth reverse shrink,
 // enlargement hum SFX, proximity sheep bleating, and onExitToLobby hook.
 window.initRoom4 = function (ctx) {
@@ -13,6 +13,7 @@ window.initRoom4 = function (ctx) {
     playCreak,
     isMuted,
     getRoom1Stats,
+    getPlayerTag,
     onSetLook,
     onExitToLobby
   } = ctx;
@@ -34,7 +35,8 @@ window.initRoom4 = function (ctx) {
   let myScoreId = null;
   let myEditToken = null;
   let myScoreCreatedAt = 0;
-  let scoreSubmitted = false;
+  let lastLoggedRunKey = null;
+  let isSubmittingScore = false;
   let liveStatusNote = '';
   let isFetchingBoard = false;
 
@@ -53,37 +55,50 @@ window.initRoom4 = function (ctx) {
   }
 
   async function submitLiveScore(feeds, waitSec, shrank) {
-    if (scoreSubmitted) return;
-    scoreSubmitted = true;
+    const cleanFeeds = Math.max(0, Math.round(feeds));
+    const cleanWait = Math.max(0, Math.round(waitSec));
+    const runKey = `${cleanFeeds}:${cleanWait}:${!!shrank}`;
+
+    if (isSubmittingScore || runKey === lastLoggedRunKey) return;
+    isSubmittingScore = true;
     liveStatusNote = 'SAVING TO DATABASE...';
     refreshLeaderboardScreen();
+
     try {
       const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/submit_score`, {
         method: 'POST',
         headers: SB_HEADERS,
         body: JSON.stringify({
-          p_feeds: Math.max(0, Math.round(feeds)),
-          p_wait_sec: Math.max(0, Math.round(waitSec)),
+          p_feeds: cleanFeeds,
+          p_wait_sec: cleanWait,
           p_shrank: !!shrank
         })
       });
       if (!res.ok) {
         liveStatusNote = 'SAVE FAILED — RETRY LATER';
-        scoreSubmitted = false;
+        refreshLeaderboardScreen();
         return;
       }
       const saved = await res.json();
+      lastLoggedRunKey = runKey;
       myScoreId = saved.id;
       myEditToken = saved.edit_token;
       myScoreCreatedAt = saved.created_at ? Date.parse(saved.created_at) : Date.now();
       localStorage.setItem('threshold_last_score', JSON.stringify(saved));
+
+      const presetTag = typeof getPlayerTag === 'function' ? getPlayerTag() : null;
+      if (presetTag) {
+        await setMyArcadeTag(presetTag);
+      }
+
       liveStatusNote = '';
       await loadLiveLeaderboard();
     } catch (err) {
       console.warn('Score submit failed:', err);
       liveStatusNote = 'OFFLINE — COULD NOT SAVE';
-      scoreSubmitted = false;
       refreshLeaderboardScreen();
+    } finally {
+      isSubmittingScore = false;
     }
   }
 
@@ -378,7 +393,7 @@ window.initRoom4 = function (ctx) {
       ? `LIVE RESULTS — YOUR RANK: ${rankLabel}`
       : viewPage === 1
         ? `TOP SUBJECTS (1 – 7 OF ${total})`
-        : `LONGEST SUBJECTS (END OF ${total})`;
+        : `SHORTEST SUBJECTS (END OF ${total})`;
     g.fillText(pageTitle, 28, 44);
 
     g.fillStyle = '#ffd166'; g.font = '18px Courier New, monospace';
