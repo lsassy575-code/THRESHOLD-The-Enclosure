@@ -1,5 +1,6 @@
 // room1.js — Seamless Room 01 module ("The Enclosure")
-// Two-way live 3D RenderTarget portal + false-objective FEED trap + tunnel-linked shadow creature + rich procedural sheep & fly SFX
+// Two-way live 3D RenderTarget portal + double-sided FEED trap + tunnel drop-in ceiling portal
+// + live Overseer Floor (Room 4) skylight portal + climbable rope escape + tunnel-linked shadow creature
 window.initRoom1 = function (ctx) {
   const {
     scene,
@@ -7,10 +8,15 @@ window.initRoom1 = function (ctx) {
     playCreak,
     playSlamTrap,
     playRadioChatter,
-    audioCtx,
     isMuted,
-    onCreatureDash
+    onCreatureDash,
+    onEscapeToRoom4
   } = ctx;
+
+  // Always read live audioCtx from ctx so sounds work after clicking ENTER
+  function getAudioCtx() {
+    return ctx.audioCtx;
+  }
 
   const HATCH_WORLD_X = 20;
   const HATCH_WORLD_Z = 22.0;
@@ -24,6 +30,16 @@ window.initRoom1 = function (ctx) {
   const tunnelW = 1.65;
   const tunnelH = 1.28;
   const tunnelLen = 7.6;
+  const roomH = 4.6;
+  const STAND_Y = 1.65;
+
+  // Coordinates of Room 3's tunnel end (for the ceiling drop-in portal view)
+  const R3_TUNNEL_END_X = 220.6;
+  const R3_TUNNEL_Z = 29.0; // realDoorZ for REAL_DOOR_INDEX = 7 (20 + 4.2 + 1 * 4.8)
+
+  // Coordinates of Room 4 (Overseer Floor) for the skylight portal view
+  const ROOM4_CX = 270.0;
+  const ROOM4_CZ = 34.0;
 
   // Set to 1.0 for the real slow-burn wait (~3 mins to starve to 0%, ~6.5 mins total).
   // Set to 20.0 temporarily to test the full sequence in ~20 seconds!
@@ -40,12 +56,21 @@ window.initRoom1 = function (ctx) {
   let trapDoorTargetAngle = DOOR_OPEN_ANGLE;
 
   let playerInsideRing = false;
+  let playerInInnerPen = false;
   let trappedElapsed = 0;
   let cyclePhase = 'alive'; // alive | dying_side | dying_back | swarm | disperse | hazmat
   let radioBeepTimer = 0;
   let bleatTimer = 2.2;
   let messageText = '';
   let messageTimer = 0;
+
+  // Rope climb / fall state (for inner-pen escape up to Room 4)
+  let isClimbingRope = false;
+  let isFallingFromRope = false;
+  let climbY = STAND_Y;
+  let fallVelY = 0;
+  let ropeSnapped = false;
+  let activeCameraRef = null;
 
   // Track one-shot sound triggers per cycle
   let playedCollapseSound = false;
@@ -57,19 +82,20 @@ window.initRoom1 = function (ctx) {
   const pellets = [];
 
   // Tunnel-linked creature state (STRICTLY ONE-TIME)
-  let creatureArmed = false;      // Armed as soon as the overlords release the player
-  let creatureFinishing = false;  // Final split-second slip through Door 2 on exit
+  let creatureArmed = false;
+  let creatureFinishing = false;
   let creatureFinishTimer = 0;
-  let creatureDone = false;       // Never shows again once finished
+  let creatureDone = false;
   let playerTunnelZ = 28.5;
 
-  // Internal fly swarm audio nodes (1 fly -> 2 flies -> full swarm)
+  // Internal fly swarm audio nodes
   let flyNodes = null;
 
   // ---------------------------------------------------------------------------
-  // Procedural Sound Effects (uses existing audioCtx + mute button)
+  // Procedural Sound Effects (uses live audioCtx + mute button)
   // ---------------------------------------------------------------------------
   function playSheepBleat(dying = false) {
+    const audioCtx = getAudioCtx();
     if (!audioCtx || isMuted()) return;
     if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
     const now = audioCtx.currentTime;
@@ -89,7 +115,6 @@ window.initRoom1 = function (ctx) {
     osc2.frequency.setValueAtTime(baseFreq * 1.98, now);
     osc2.frequency.exponentialRampToValueAtTime(dying ? 175 : baseFreq * 1.7, now + (dying ? 1.5 : 0.55));
 
-    // Characteristic sheep vibrato
     lfo.frequency.value = dying ? 6.5 : 15.5;
     lfoGain.gain.value = dying ? 18 : 28;
     lfo.connect(lfoGain);
@@ -114,12 +139,12 @@ window.initRoom1 = function (ctx) {
   }
 
   function ensureFlyNodes() {
+    const audioCtx = getAudioCtx();
     if (!audioCtx || flyNodes) return;
     const master = audioCtx.createGain();
     master.gain.value = 0;
     master.connect(audioCtx.destination);
 
-    // Individual buzz oscillators for fly #1 and fly #2
     const f1 = audioCtx.createOscillator();
     const f1g = audioCtx.createGain();
     f1.type = 'sawtooth';
@@ -136,7 +161,6 @@ window.initRoom1 = function (ctx) {
     f2.connect(f2g); f2g.connect(master);
     f2.start();
 
-    // Swarm noise bed
     const len = audioCtx.sampleRate * 2;
     const buf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
     const d = buf.getChannelData(0);
@@ -157,6 +181,7 @@ window.initRoom1 = function (ctx) {
   }
 
   function updateFlyAudio(activeCount, tSec, muted) {
+    const audioCtx = getAudioCtx();
     if (!audioCtx) return;
     ensureFlyNodes();
     if (!flyNodes) return;
@@ -166,22 +191,17 @@ window.initRoom1 = function (ctx) {
       return;
     }
     flyNodes.master.gain.setTargetAtTime(1.0, now, 0.08);
-
-    // 1 fly: single clear buzzing pitch wandering slightly
     flyNodes.f1.frequency.setTargetAtTime(168 + Math.sin(tSec * 9.3) * 18, now, 0.04);
     flyNodes.f1g.gain.setTargetAtTime(activeCount >= 1 ? 0.032 : 0, now, 0.1);
-
-    // 2+ flies: second distinct fly joins in
     flyNodes.f2.frequency.setTargetAtTime(208 + Math.cos(tSec * 12.1) * 24, now, 0.04);
     flyNodes.f2g.gain.setTargetAtTime(activeCount >= 2 ? 0.03 : 0, now, 0.1);
-
-    // 4+ flies: swarm bed ramps up with fly count
     const swarmP = Math.max(0, Math.min(1, (activeCount - 3) / (FLY_COUNT - 3)));
     flyNodes.bp.frequency.setTargetAtTime(185 + swarmP * 140 + Math.sin(tSec * 6.0) * 15, now, 0.1);
     flyNodes.ng.gain.setTargetAtTime(Math.pow(swarmP, 1.35) * 0.22, now, 0.15);
   }
 
   function playFeedBeep() {
+    const audioCtx = getAudioCtx();
     if (!audioCtx || isMuted()) return;
     const now = audioCtx.currentTime;
     const osc = audioCtx.createOscillator();
@@ -196,6 +216,7 @@ window.initRoom1 = function (ctx) {
   }
 
   function playHeavyThud() {
+    const audioCtx = getAudioCtx();
     if (!audioCtx || isMuted()) return;
     const now = audioCtx.currentTime;
     const osc = audioCtx.createOscillator();
@@ -209,7 +230,27 @@ window.initRoom1 = function (ctx) {
     osc.start(now); osc.stop(now + 0.52);
   }
 
+  function playRopeSnap() {
+    const audioCtx = getAudioCtx();
+    if (!audioCtx || isMuted()) return;
+    const now = audioCtx.currentTime;
+    const len = Math.floor(audioCtx.sampleRate * 0.16);
+    const buf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (len * 0.2));
+    const src = audioCtx.createBufferSource(); src.buffer = buf;
+    const hp = audioCtx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 900;
+    const g = audioCtx.createGain();
+    g.gain.setValueAtTime(0.32, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+    src.connect(hp); hp.connect(g); g.connect(audioCtx.destination);
+    src.start(now);
+  }
+
   function playFliesScatter() {
+    const audioCtx = getAudioCtx();
     if (!audioCtx || isMuted()) return;
     const now = audioCtx.currentTime;
     const len = Math.floor(audioCtx.sampleRate * 0.65);
@@ -229,6 +270,7 @@ window.initRoom1 = function (ctx) {
   }
 
   function playOverlordDrone() {
+    const audioCtx = getAudioCtx();
     if (!audioCtx || isMuted()) return;
     const now = audioCtx.currentTime;
     const osc = audioCtx.createOscillator();
@@ -244,6 +286,7 @@ window.initRoom1 = function (ctx) {
   }
 
   function playCreatureGlimpseSfx() {
+    const audioCtx = getAudioCtx();
     if (!audioCtx || isMuted()) return;
     const now = audioCtx.currentTime;
     const osc = audioCtx.createOscillator();
@@ -322,7 +365,7 @@ window.initRoom1 = function (ctx) {
   cPelvis.position.y = 1.02;
   const cSpine = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 0.95, 8), cMat);
   cSpine.position.set(0, 1.52, -0.08);
-  cSpine.rotation.x = -0.24; // eerie hunched posture
+  cSpine.rotation.x = -0.24;
   const cNeck = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.07, 0.32, 8), cMat);
   cNeck.position.set(0, 2.02, -0.22);
   cNeck.rotation.x = -0.35;
@@ -330,14 +373,12 @@ window.initRoom1 = function (ctx) {
   cHead.scale.set(0.85, 1.25, 0.95);
   cHead.position.set(0, 2.22, -0.3);
 
-  // Faint pale pinprick eyes
   const eyeMat = new THREE.MeshBasicMaterial({ color: 0xeae5d0 });
   const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.02, 6, 6), eyeMat);
   eyeL.position.set(-0.055, 2.24, -0.43);
   const eyeR = new THREE.Mesh(new THREE.SphereGeometry(0.02, 6, 6), eyeMat);
   eyeR.position.set(0.055, 2.24, -0.43);
 
-  // Long thin hanging arms
   const cArmL = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.022, 1.38, 6), cMat);
   cArmL.position.set(-0.22, 1.28, -0.18);
   cArmL.rotation.z = 0.14;
@@ -347,7 +388,6 @@ window.initRoom1 = function (ctx) {
   cArmR.rotation.z = -0.16;
   cArmR.rotation.x = -0.1;
 
-  // Long thin legs
   const cLegL = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.035, 1.05, 6), cMat);
   cLegL.position.set(-0.11, 0.52, 0);
   const cLegR = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.035, 1.05, 6), cMat);
@@ -397,7 +437,6 @@ window.initRoom1 = function (ctx) {
   tRight.position.set(TUNNEL_ORIGIN_X + tunnelW / 2, tunnelH / 2, TUNNEL_ORIGIN_Z + tunnelLen / 2 - 0.4);
   scene.add(tFloor, tCeil, tLeft, tRight);
 
-  const roomH = 4.6;
   const roomWallMat = new THREE.MeshStandardMaterial({ map: makeWoodTexture('#2e251a'), roughness: 0.96, side: THREE.BackSide });
   const roomFloorMat = new THREE.MeshStandardMaterial({ color: 0x3b3324, roughness: 1.0 });
   const roomFloor = new THREE.Mesh(new THREE.CircleGeometry(ROOM_WALL_R + 0.4, 32), roomFloorMat);
@@ -433,6 +472,38 @@ window.initRoom1 = function (ctx) {
 
   scene.add(roomFloor, roomCeil, mainWall, tunnelHeader);
 
+  // ---------------------------------------------------------------------------
+  // Ceiling Portal #1: Black square showing inside of Room 3's crouch tunnel
+  // (where you drop down from into Room 1's inner ring)
+  // ---------------------------------------------------------------------------
+  const dropFrameMat = new THREE.MeshBasicMaterial({ color: 0x050404 });
+  const dropFrame = new THREE.Mesh(new THREE.PlaneGeometry(1.52, 1.52), dropFrameMat);
+  dropFrame.rotation.x = Math.PI / 2;
+  dropFrame.position.set(RITUAL_CX, roomH - 0.03, RITUAL_CZ + 1.35);
+  scene.add(dropFrame);
+
+  const dropPortalRT = new THREE.WebGLRenderTarget(512, 512);
+  const dropPortalCam = new THREE.PerspectiveCamera(80, 1.0, 0.1, 25);
+  // Look straight back down the crouch tunnel coming from Room 3
+  dropPortalCam.position.set(R3_TUNNEL_END_X, 0.65, R3_TUNNEL_Z);
+  dropPortalCam.lookAt(R3_TUNNEL_END_X - 10, 0.65, R3_TUNNEL_Z);
+
+  const dropPortalRecess = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.26, 1.26),
+    new THREE.MeshBasicMaterial({ map: dropPortalRT.texture, color: 0xffffff })
+  );
+  dropPortalRecess.rotation.x = Math.PI / 2;
+  dropPortalRecess.position.set(RITUAL_CX, roomH - 0.04, RITUAL_CZ + 1.35);
+  scene.add(dropPortalRecess);
+
+  // ---------------------------------------------------------------------------
+  // Ceiling Portal #2: Overseer Floor (Room 4) live view inside the skylight
+  // ---------------------------------------------------------------------------
+  const overseerPortalRT = new THREE.WebGLRenderTarget(512, 512);
+  const overseerPortalCam = new THREE.PerspectiveCamera(78, 1.0, 0.1, 30);
+  overseerPortalCam.position.set(ROOM4_CX, 0.35, ROOM4_CZ);
+  overseerPortalCam.lookAt(ROOM4_CX, 3.2, ROOM4_CZ - 3.5);
+
   const sheepLight = new THREE.PointLight(0xffe9b5, 2.3, 18, 1.25);
   sheepLight.position.set(RITUAL_CX, 3.8, RITUAL_CZ);
   scene.add(sheepLight);
@@ -461,9 +532,7 @@ window.initRoom1 = function (ctx) {
   scene.add(sheep1.group);
   activeSheep = sheep1;
 
-  // ---------------------------------------------------------------------------
-  // Floating 3D Health Bar above the sheep (visible from BOTH sides)
-  // ---------------------------------------------------------------------------
+  // Floating 3D Health Bar above the sheep
   const healthBarGroup = new THREE.Group();
   const hbBg = new THREE.Mesh(
     new THREE.BoxGeometry(1.3, 0.18, 0.04),
@@ -478,9 +547,7 @@ window.initRoom1 = function (ctx) {
   healthBarGroup.position.set(RITUAL_CX, 2.05, RITUAL_CZ);
   scene.add(healthBarGroup);
 
-  // ---------------------------------------------------------------------------
-  // False-Objective Sign (curved cleanly around the outer wall)
-  // ---------------------------------------------------------------------------
+  // False-Objective Sign
   const signTex = makeSignTexture('KEEP THE SHEEP ALIVE', '— FEED IT —');
   const signRadius = ROOM_WALL_R - 0.08;
   const signArc = 0.85;
@@ -499,41 +566,46 @@ window.initRoom1 = function (ctx) {
   scene.add(signMesh);
 
   // ---------------------------------------------------------------------------
-  // Slim Flat-Screen Food Dispenser (locked/dim until trap door is closed)
+  // Double-Sided Flat-Screen Food Dispenser (clickable from OUTER ring & INNER pen)
   // ---------------------------------------------------------------------------
   const dispenserGroup = new THREE.Group();
   const metalMat = new THREE.MeshStandardMaterial({ color: 0x3b3d40, metalness: 0.7, roughness: 0.3 });
   const dBody = new THREE.Mesh(new THREE.BoxGeometry(0.76, 1.25, 0.16), metalMat);
   dBody.position.y = 1.15;
 
+  const feedScreenTex = makeSignTexture('PRESS', 'FEED', '#1a4220', '#b6ffb8');
   const feedScreenMat = new THREE.MeshBasicMaterial({
-    map: makeSignTexture('PRESS', 'FEED', '#1a4220', '#b6ffb8'),
+    map: feedScreenTex,
     color: 0x444444
   });
-  const feedBtnLabel = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.62, 0.32),
-    feedScreenMat
-  );
-  feedBtnLabel.position.set(0, 1.48, -0.09);
-  feedBtnLabel.rotation.y = Math.PI;
+
+  // Outer-ring side (-Z)
+  const feedBtnLabelOuter = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.32), feedScreenMat);
+  feedBtnLabelOuter.position.set(0, 1.48, -0.09);
+  feedBtnLabelOuter.rotation.y = Math.PI;
 
   const feedBtnMat = new THREE.MeshStandardMaterial({
     color: 0x2b332c,
     emissive: 0x000000,
     roughness: 0.4
   });
-  const feedBtn = new THREE.Mesh(
-    new THREE.BoxGeometry(0.42, 0.22, 0.05),
-    feedBtnMat
-  );
-  feedBtn.position.set(0, 1.12, -0.1);
-  feedBtn.userData = { interact: 'feedBtn' };
+  const feedBtnOuter = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.22, 0.05), feedBtnMat);
+  feedBtnOuter.position.set(0, 1.12, -0.1);
+  feedBtnOuter.userData = { interact: 'feedBtn' };
+
+  // Inner-pen side (+Z, facing the sheep & trapped player)
+  const feedBtnLabelInner = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.32), feedScreenMat);
+  feedBtnLabelInner.position.set(0, 1.48, 0.09);
+
+  const feedBtnInner = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.22, 0.05), feedBtnMat);
+  feedBtnInner.position.set(0, 1.12, 0.1);
+  feedBtnInner.userData = { interact: 'feedBtn' };
 
   const dChute = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.18, 0.22), metalMat);
   dChute.position.set(0, 0.74, 0.12);
   dChute.rotation.x = 0.55;
 
-  dispenserGroup.add(dBody, dChute, feedBtn, feedBtnLabel);
+  dispenserGroup.add(dBody, dChute, feedBtnOuter, feedBtnLabelOuter, feedBtnInner, feedBtnLabelInner);
   dispenserGroup.position.set(RITUAL_CX + 1.55, 0, RITUAL_CZ - INNER_FENCE_R + 0.12);
   dispenserGroup.rotation.y = -0.35;
   scene.add(dispenserGroup);
@@ -580,9 +652,10 @@ window.initRoom1 = function (ctx) {
   skull.position.set(0, 0.28, -0.76);
   skeletonGroup.add(skull);
   [[-0.28, -0.4], [0.28, -0.4], [-0.28, 0.4], [0.28, 0.4]].forEach(([lx, lz]) => {
-    const boneLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.52, 6), boneMat);
-    boneLeg.position.set(lx, 0.48, lz);
-    skeletonGroup.add(boneLeg);
+    const boneLeg = new THREE.CylinderGeometry(0.04, 0.04, 0.52, 6);
+    const legMesh = new THREE.Mesh(boneLeg, boneMat);
+    legMesh.position.set(lx, 0.48, lz);
+    skeletonGroup.add(legMesh);
   });
   skeletonGroup.position.set(RITUAL_CX, 0, RITUAL_CZ);
   skeletonGroup.visible = false;
@@ -606,24 +679,34 @@ window.initRoom1 = function (ctx) {
     });
   }
 
-  // Overlords & Heavenly Light Rig
+  // Overlords & Live Skylight Portal Rig (leads up into Room 4)
   const overlordGroup = new THREE.Group();
   overlordGroup.visible = false;
 
   const brightBeam = new THREE.Mesh(
     new THREE.ConeGeometry(2.8, 5.2, 24, 1, true),
-    new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.34, side: THREE.DoubleSide })
+    new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.22, side: THREE.DoubleSide })
   );
   brightBeam.position.set(RITUAL_CX, 2.5, RITUAL_CZ);
   overlordGroup.add(brightBeam);
 
-  const skylight = new THREE.Mesh(
-    new THREE.CircleGeometry(2.1, 24),
-    new THREE.MeshBasicMaterial({ color: 0xfffdf2, side: THREE.DoubleSide })
+  // Dark frame around the skylight hatch
+  const skylightRing = new THREE.Mesh(
+    new THREE.RingGeometry(1.75, 2.1, 24),
+    new THREE.MeshBasicMaterial({ color: 0x161412, side: THREE.DoubleSide })
   );
-  skylight.rotation.x = Math.PI / 2;
-  skylight.position.set(RITUAL_CX, roomH - 0.05, RITUAL_CZ);
-  overlordGroup.add(skylight);
+  skylightRing.rotation.x = Math.PI / 2;
+  skylightRing.position.set(RITUAL_CX, roomH - 0.04, RITUAL_CZ);
+  overlordGroup.add(skylightRing);
+
+  // Live portal inside the skylight looking up into Room 4 (Overseer Floor)
+  const overseerPortalRecess = new THREE.Mesh(
+    new THREE.CircleGeometry(1.78, 24),
+    new THREE.MeshBasicMaterial({ map: overseerPortalRT.texture, color: 0xffffff, side: THREE.DoubleSide })
+  );
+  overseerPortalRecess.rotation.x = Math.PI / 2;
+  overseerPortalRecess.position.set(RITUAL_CX, roomH - 0.05, RITUAL_CZ);
+  overlordGroup.add(overseerPortalRecess);
 
   const silMat = new THREE.MeshBasicMaterial({ color: 0x090806 });
   function makeOverlord(ox, oz) {
@@ -638,12 +721,20 @@ window.initRoom1 = function (ctx) {
   }
   overlordGroup.add(makeOverlord(-0.82, -0.35), makeOverlord(0.82, 0.35));
 
+  // Climbable rope (offset hitbox makes it easy to grab)
   const rope = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.025, 0.025, 4.5, 6),
-    new THREE.MeshBasicMaterial({ color: 0xbfa97a })
+    new THREE.CylinderGeometry(0.032, 0.032, 4.5, 8),
+    new THREE.MeshBasicMaterial({ color: 0xd4be8a })
   );
-  rope.position.set(RITUAL_CX, 3.0, RITUAL_CZ);
-  overlordGroup.add(rope);
+  rope.position.set(RITUAL_CX, 2.7, RITUAL_CZ);
+  rope.userData = { interact: 'climbRope' };
+  const ropeHitbox = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.28, 0.28, 4.5, 8),
+    new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
+  );
+  ropeHitbox.position.set(RITUAL_CX, 2.7, RITUAL_CZ);
+  ropeHitbox.userData = { interact: 'climbRope' };
+  overlordGroup.add(rope, ropeHitbox);
   scene.add(overlordGroup);
 
   const sheep2 = buildSheep();
@@ -651,7 +742,7 @@ window.initRoom1 = function (ctx) {
   sheep2.group.visible = false;
   scene.add(sheep2.group);
 
-  // Inner & outer wooden poles (shortened so they never block the curved sign)
+  // Inner & outer wooden poles
   const poleGeo = new THREE.CylinderGeometry(0.11, 0.14, 2.15, 8);
   for (let i = 0; i < 28; i++) {
     const a = (i / 28) * Math.PI * 2;
@@ -683,30 +774,117 @@ window.initRoom1 = function (ctx) {
   trapDoorPivot.rotation.y = trapDoorAngle;
   scene.add(trapDoorPivot);
 
+  function resetCycleToAlive(snapped = false) {
+    const nextSheep = (activeSheep === sheep1) ? sheep2 : sheep1;
+    activeSheep.group.visible = false;
+    activeSheep = nextSheep;
+    activeSheep.group.position.set(RITUAL_CX, 0, RITUAL_CZ);
+    activeSheep.group.rotation.set(0, 0, 0);
+    activeSheep.woolMat.color.setHex(0xe6e0cf);
+    activeSheep.group.visible = true;
+
+    skeletonGroup.visible = false;
+    boneMat.opacity = 1;
+    overlordGroup.visible = false;
+    rope.visible = true;
+    ropeHitbox.visible = true;
+    sheepLight.intensity = playerInInnerPen ? 0.85 : 2.3;
+    sheepLight.color.setHex(playerInInnerPen ? 0xc96f55 : 0xffe9b5);
+    for (let i = 0; i < FLY_COUNT; i++) flies[i].mesh.visible = false;
+
+    trappedElapsed = 0;
+    cyclePhase = 'alive';
+    playedCollapseSound = false;
+    playedScatterSound = false;
+    bleatTimer = 2.2;
+    isClimbingRope = false;
+    ropeSnapped = snapped;
+
+    if (playerInInnerPen) {
+      trapDoorClosed = true;
+      trapDoorTargetAngle = DOOR_SEALED_ANGLE;
+      hatchOpen = false;
+      hatchTargetAngle = 0;
+    }
+  }
+
   return {
-    interactables: [hatchDoor, hatchKnob, trapDoorMesh, trapDoorBar, feedBtn],
+    interactables: [hatchDoor, hatchKnob, trapDoorMesh, trapDoorBar, feedBtnOuter, feedBtnInner, rope, ropeHitbox],
+    // Drop the player down from Room 3's crouch tunnel right into Room 1's inner sheep pen
+    dropIntoInnerPen(camera) {
+      activeCameraRef = camera;
+      playerInInnerPen = true;
+      playerInsideRing = true;
+      trapDoorClosed = true;
+      trapDoorTargetAngle = DOOR_SEALED_ANGLE;
+      hatchOpen = false;
+      hatchTargetAngle = 0;
+      isClimbingRope = false;
+      isFallingFromRope = true;
+      ropeSnapped = false;
+      climbY = roomH - 0.5;
+      fallVelY = 0;
+      camera.position.set(RITUAL_CX, climbY, RITUAL_CZ + 1.35);
+      sheepLight.intensity = 0.85;
+      sheepLight.color.setHex(0xc96f55);
+      messageText = 'TRAPPED IN THE ENCLOSURE. WAIT FOR THE OVERLORDS.';
+      messageTimer = 5.0;
+    },
+    isPlayerInInnerPen() {
+      return playerInInnerPen;
+    },
+    isClimbing() {
+      return isClimbingRope || isFallingFromRope;
+    },
     renderPortal(renderer) {
+      const prevTarget = renderer.getRenderTarget();
+
+      // Room 1 hatch <-> main maze portals
       if (!hatchOpen) {
         tunnelExitPortal.visible = false;
-        return;
+      } else {
+        hatchRecess.visible = false;
+        renderer.setRenderTarget(portalRT);
+        renderer.clear();
+        renderer.render(scene, portalCam);
+        hatchRecess.visible = true;
+
+        tunnelExitPortal.visible = false;
+        renderer.setRenderTarget(exitPortalRT);
+        renderer.clear();
+        renderer.render(scene, exitPortalCam);
+        tunnelExitPortal.visible = true;
       }
 
-      hatchRecess.visible = false;
-      renderer.setRenderTarget(portalRT);
-      renderer.render(scene, portalCam);
-      hatchRecess.visible = true;
+      // Ceiling Portal #1: inside of Room 3's crouch tunnel (when player is inside Room 1)
+      if (activeCameraRef && activeCameraRef.position.x > 65 && activeCameraRef.position.x < 120) {
+        dropPortalRecess.visible = false;
+        renderer.setRenderTarget(dropPortalRT);
+        renderer.clear();
+        renderer.render(scene, dropPortalCam);
+        dropPortalRecess.visible = true;
+      }
 
-      tunnelExitPortal.visible = false;
-      renderer.setRenderTarget(exitPortalRT);
-      renderer.render(scene, exitPortalCam);
-      tunnelExitPortal.visible = true;
+      // Ceiling Portal #2: live view up into Room 4 (Overseer Floor) when skylight is open
+      if (overlordGroup.visible) {
+        overseerPortalRecess.visible = false;
+        renderer.setRenderTarget(overseerPortalRT);
+        renderer.clear();
+        renderer.render(scene, overseerPortalCam);
+        overseerPortalRecess.visible = true;
+      }
 
-      renderer.setRenderTarget(null);
+      renderer.setRenderTarget(prevTarget);
     },
     isHatchOpenAndCrouchedAtDoor(x, z, isCrouching) {
       return hatchOpen && isCrouching && Math.abs(x - HATCH_WORLD_X) < 0.65 && z > 21.0 && z < 23.0;
     },
     checkRoomCollision(x, z, radius, isCrouching) {
+      if (isClimbingRope || isFallingFromRope) return false;
+      if (playerInInnerPen) {
+        const dist = Math.hypot(x - RITUAL_CX, z - RITUAL_CZ);
+        return dist < INNER_FENCE_R - radius - 0.08;
+      }
       if (z < 28.9) {
         if (trapDoorClosed && z > 28.7) return false;
         if (z < 21.6) return false;
@@ -723,6 +901,7 @@ window.initRoom1 = function (ctx) {
       return true;
     },
     handleTransition(camera, isCrouching) {
+      activeCameraRef = camera;
       if (camera.position.x > 65 && camera.position.x < 120) {
         playerTunnelZ = camera.position.z;
       }
@@ -730,10 +909,9 @@ window.initRoom1 = function (ctx) {
           Math.abs(camera.position.x - HATCH_WORLD_X) < 0.62 && camera.position.z > 21.82) {
         camera.position.x = TUNNEL_ORIGIN_X;
         camera.position.z = TUNNEL_ORIGIN_Z + 0.35;
-      } else if (camera.position.x > 65 && camera.position.x < 120 && !trapDoorClosed && camera.position.z < 21.85) {
+      } else if (camera.position.x > 65 && camera.position.x < 120 && !trapDoorClosed && !playerInInnerPen && camera.position.z < 21.85) {
         camera.position.x = HATCH_WORLD_X;
         camera.position.z = 21.45;
-        // Player just popped out into the yellow maze: snap creature into its final 0.25s slip through Door 2!
         if (creatureArmed && !creatureDone && !creatureFinishing) {
           creatureFinishing = true;
           creatureFinishTimer = 0;
@@ -741,7 +919,7 @@ window.initRoom1 = function (ctx) {
           if (typeof onCreatureDash === 'function') onCreatureDash();
         }
       }
-      if (camera.position.x > 65 && camera.position.x < 120) {
+      if (camera.position.x > 65 && camera.position.x < 120 && !playerInInnerPen) {
         const dist = Math.hypot(camera.position.x - RITUAL_CX, camera.position.z - RITUAL_CZ);
         if (dist < OUTER_FENCE_R - 0.35 && dist > INNER_FENCE_R) {
           playerInsideRing = true;
@@ -749,11 +927,11 @@ window.initRoom1 = function (ctx) {
       }
     },
     triggerInteract(type) {
-      if (type === 'hatch' && !trapDoorClosed) {
+      if (type === 'hatch' && !trapDoorClosed && !playerInInnerPen) {
         hatchOpen = !hatchOpen;
         hatchTargetAngle = hatchOpen ? Math.PI * 0.68 : 0;
         playCreak(!hatchOpen);
-      } else if (type === 'trapDoor' && !trapDoorClosed && cyclePhase === 'alive') {
+      } else if (type === 'trapDoor' && !trapDoorClosed && cyclePhase === 'alive' && !playerInInnerPen) {
         trapDoorClosed = true;
         trapDoorTargetAngle = DOOR_SEALED_ANGLE;
         hatchOpen = false;
@@ -773,12 +951,22 @@ window.initRoom1 = function (ctx) {
         playFeedBeep();
         spawnFoodPellets();
         playSheepBleat(false);
-        messageText = 'SHEEP FED (+HEALTH)';
+        messageText = playerInInnerPen ? 'FEEDING DOES NOTHING...' : 'SHEEP FED (+HEALTH)';
         messageTimer = 1.8;
+      } else if (type === 'climbRope' && cyclePhase === 'hazmat' && playerInInnerPen && !isClimbingRope && !ropeSnapped) {
+        isClimbingRope = true;
+        isFallingFromRope = false;
+        climbY = activeCameraRef ? activeCameraRef.position.y : STAND_Y;
+        messageText = 'CLIMBING... HURRY!';
+        messageTimer = 3.0;
+        playCreak(false);
       }
     },
     getPrompt(target) {
       if (messageTimer > 0) return messageText;
+      if (target === 'climbRope' && cyclePhase === 'hazmat' && playerInInnerPen && !isClimbingRope) {
+        return 'CLICK/TAP TO CLIMB ROPE';
+      }
       if (target === 'hatch') return hatchOpen ? 'CLICK/TAP TO CLOSE (C TO CROUCH)' : 'CLICK/TAP TO OPEN HATCH';
       if (target === 'trapDoor' && !trapDoorClosed && cyclePhase === 'alive') return 'CLICK/TAP TO PUSH DOOR PAST';
       if (target === 'feedBtn') {
@@ -793,6 +981,36 @@ window.initRoom1 = function (ctx) {
       trapDoorAngle += (trapDoorTargetAngle - trapDoorAngle) * Math.min(1, dt * 9);
       trapDoorPivot.rotation.y = trapDoorAngle;
 
+      // Active rope climb animation (reaches skylight -> Room 4!)
+      if (isClimbingRope && activeCameraRef) {
+        climbY += dt * 0.62;
+        activeCameraRef.position.y = climbY;
+        if (climbY >= roomH - 0.35) {
+          isClimbingRope = false;
+          playerInInnerPen = false;
+          if (typeof onEscapeToRoom4 === 'function') {
+            onEscapeToRoom4(activeCameraRef);
+          } else {
+            messageText = 'YOU REACHED ROOM 04 — OVERSEER FLOOR.';
+            messageTimer = 4.0;
+          }
+          return;
+        }
+      }
+
+      // Falling back down after the rope snaps (or dropping in from Room 3's tunnel)
+      if (isFallingFromRope && activeCameraRef) {
+        fallVelY -= 14.5 * dt;
+        climbY += fallVelY * dt;
+        if (climbY <= STAND_Y) {
+          climbY = STAND_Y;
+          fallVelY = 0;
+          isFallingFromRope = false;
+          playHeavyThud();
+        }
+        activeCameraRef.position.y = climbY;
+      }
+
       // Feeder lights up ONLY when the trap door is closed and sheep is alive
       const feederActive = trapDoorClosed && cyclePhase === 'alive';
       if (feederActive) {
@@ -805,18 +1023,13 @@ window.initRoom1 = function (ctx) {
         feedScreenMat.color.setHex(0x444444);
       }
 
-      // ---------------------------------------------------------------------
-      // Tunnel-linked Shadow Creature (moves forward/backward WITH you!)
-      // ---------------------------------------------------------------------
+      // Tunnel-linked Shadow Creature
       if (creatureArmed && !creatureDone && !creatureFinishing) {
         creatureGroup.visible = true;
-        // Map player's tunnel z (28.5 = just entered tunnel -> 21.85 = exiting) to [0..1]
         const p = Math.max(0, Math.min(1, (28.5 - playerTunnelZ) / (28.5 - 21.85)));
-        // Starts standing right in front of the exit portal, glides toward Door 2 (24.0, 10.0)
         creatureGroup.position.x = 18.8 + p * (23.7 - 18.8);
         creatureGroup.position.z = 14.5 + p * (10.5 - 14.5);
         creatureGroup.position.y = Math.abs(Math.sin(p * Math.PI * 6)) * 0.08;
-        // Face direction of movement toward Door 2
         creatureGroup.rotation.y = -0.68;
         cSpine.rotation.z = Math.sin(tSec * 7.5) * 0.06;
         cHead.rotation.z = Math.cos(tSec * 6.0) * 0.08;
@@ -946,13 +1159,17 @@ window.initRoom1 = function (ctx) {
       } else if (trappedElapsed >= 355 && trappedElapsed < 395) {
         if (cyclePhase !== 'hazmat') {
           cyclePhase = 'hazmat';
-          // Arm the one-time tunnel-linked creature immediately when the door opens!
           if (!creatureDone) creatureArmed = true;
-          trapDoorClosed = false;
-          trapDoorTargetAngle = DOOR_OPEN_ANGLE;
-          hatchOpen = true;
-          hatchTargetAngle = Math.PI * 0.68;
+          if (!playerInInnerPen) {
+            trapDoorClosed = false;
+            trapDoorTargetAngle = DOOR_OPEN_ANGLE;
+            hatchOpen = true;
+            hatchTargetAngle = Math.PI * 0.68;
+          }
           overlordGroup.visible = true;
+          rope.visible = true;
+          ropeHitbox.visible = true;
+          ropeSnapped = false;
           const nextSheep = (activeSheep === sheep1) ? sheep2 : sheep1;
           nextSheep.group.rotation.set(0, 0, 0);
           nextSheep.woolMat.color.setHex(0xe6e0cf);
@@ -960,7 +1177,9 @@ window.initRoom1 = function (ctx) {
           nextSheep.group.visible = true;
           sheepLight.color.setHex(0xffffff);
           sheepLight.intensity = 4.2;
-          messageText = 'OVERLORDS RELEASED YOU — EXIT OPEN.';
+          messageText = playerInInnerPen
+            ? 'THE SKYLIGHT IS OPEN — CLIMB THE ROPE!'
+            : 'OVERLORDS RELEASED YOU — EXIT OPEN.';
           messageTimer = 6.5;
           playCreak(false);
           playOverlordDrone();
@@ -968,7 +1187,8 @@ window.initRoom1 = function (ctx) {
         const p = (trappedElapsed - 355) / 40;
         const nextSheep = (activeSheep === sheep1) ? sheep2 : sheep1;
         nextSheep.group.position.y = 3.6 * (1 - p);
-        rope.position.y = 3.0 + (1 - p) * 1.1;
+        rope.position.y = 2.7 + (1 - p) * 0.8;
+        ropeHitbox.position.y = rope.position.y;
         boneMat.opacity = Math.max(0, 1 - p * 1.35);
         if (boneMat.opacity <= 0) skeletonGroup.visible = false;
 
@@ -978,24 +1198,20 @@ window.initRoom1 = function (ctx) {
           playRadioChatter();
         }
       } else if (trappedElapsed >= 395 && cyclePhase === 'hazmat') {
-        const nextSheep = (activeSheep === sheep1) ? sheep2 : sheep1;
-        activeSheep.group.visible = false;
-        activeSheep = nextSheep;
-        activeSheep.group.position.set(RITUAL_CX, 0, RITUAL_CZ);
-        activeSheep.group.rotation.set(0, 0, 0);
-        activeSheep.group.visible = true;
-
-        skeletonGroup.visible = false;
-        boneMat.opacity = 1;
-        overlordGroup.visible = false;
-        sheepLight.intensity = 2.3;
-        sheepLight.color.setHex(0xffe9b5);
-        for (let i = 0; i < FLY_COUNT; i++) flies[i].mesh.visible = false;
-
-        trappedElapsed = 0;
-        cyclePhase = 'alive';
-        bleatTimer = 3.0;
-        playCreak(true);
+        if (isClimbingRope) {
+          // Too slow! Rope snaps, skylight slams shut, fall back into the pen
+          isClimbingRope = false;
+          isFallingFromRope = true;
+          fallVelY = 0;
+          playRopeSnap();
+          playSlamTrap();
+          messageText = 'ROPE CUT! TRY AGAIN.';
+          messageTimer = 4.0;
+          resetCycleToAlive(true);
+        } else {
+          resetCycleToAlive(false);
+          playCreak(true);
+        }
       }
     }
   };
