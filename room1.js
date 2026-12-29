@@ -2,6 +2,7 @@
 // Two-way live 3D RenderTarget portal + double-sided FEED trap + tunnel drop-in ceiling portal
 // + live Overseer Floor (Room 4) skylight portal + auto-snap climbable rope escape + tunnel-linked shadow creature
 // + ordered Overseer release sequence + temporary-enlargement sheep shrink after 5 feeds + stats for Room 4
+// + buried human skulls & leaning skeleton by the feed station
 window.initRoom1 = function (ctx) {
   const {
     scene,
@@ -665,7 +666,7 @@ window.initRoom1 = function (ctx) {
     }
   }
 
-  // Skeleton reveal
+  // Sheep skeleton reveal
   const skeletonGroup = new THREE.Group();
   const boneMat = new THREE.MeshStandardMaterial({
     color: 0xf4f2e8,
@@ -694,6 +695,84 @@ window.initRoom1 = function (ctx) {
   skeletonGroup.position.set(RITUAL_CX, 0, RITUAL_CZ);
   skeletonGroup.visible = false;
   scene.add(skeletonGroup);
+
+  // ---------------------------------------------------------------------------
+  // Human Remains (separate material so they never fade with the sheep bones)
+  // ---------------------------------------------------------------------------
+  const oldBoneMat = new THREE.MeshStandardMaterial({ color: 0xd6cfb8, roughness: 0.85 });
+  const eyeSocketMat = new THREE.MeshBasicMaterial({ color: 0x18130e });
+
+  function makeHumanSkull() {
+    const g = new THREE.Group();
+    const cranium = new THREE.Mesh(new THREE.SphereGeometry(0.145, 10, 10), oldBoneMat);
+    cranium.scale.set(0.92, 1.0, 1.08);
+    const jaw = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.1, 0.14), oldBoneMat);
+    jaw.position.set(0, -0.09, 0.06);
+    const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.032, 6, 6), eyeSocketMat);
+    eyeL.position.set(-0.048, -0.015, 0.13);
+    const eyeR = new THREE.Mesh(new THREE.SphereGeometry(0.032, 6, 6), eyeSocketMat);
+    eyeR.position.set(0.048, -0.015, 0.13);
+    g.add(cranium, jaw, eyeL, eyeR);
+    return g;
+  }
+
+  // Half-buried human skulls dug into the dirt floor (inner pen & outer ring)
+  const skullSpots = [
+    [RITUAL_CX - 1.35, RITUAL_CZ + 0.85, 0.03, 0.4, -0.35, 0.25],
+    [RITUAL_CX + 1.15, RITUAL_CZ + 1.25, 0.02, -0.25, 1.1, -0.4],
+    [RITUAL_CX - 0.65, RITUAL_CZ - 1.45, 0.04, 0.15, 2.3, 0.3],
+    [RITUAL_CX + 2.85, RITUAL_CZ + 1.75, 0.03, -0.3, -1.4, 0.2],
+    [RITUAL_CX - 3.1,  RITUAL_CZ - 0.95, 0.02, 0.35, 0.7, -0.3],
+    [RITUAL_CX + 0.35, RITUAL_CZ + 3.15, 0.04, -0.2, 2.9, 0.15]
+  ];
+  skullSpots.forEach(([sx, sz, sy, rx, ry, rz]) => {
+    const sk = makeHumanSkull();
+    sk.position.set(sx, sy, sz);
+    sk.rotation.set(rx, ry, rz);
+    scene.add(sk);
+  });
+
+  // Human skeleton slumped/leaning against the feed station
+  const feederSkeleton = new THREE.Group();
+  const hPelvis = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.16, 0.18), oldBoneMat);
+  hPelvis.position.set(0, 0.1, 0.16);
+  const hSpine = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.038, 0.62, 7), oldBoneMat);
+  hSpine.position.set(0, 0.42, 0.06);
+  hSpine.rotation.x = 0.22; // leans back against dispenser
+  for (let i = 0; i < 4; i++) {
+    const rib = new THREE.Mesh(new THREE.TorusGeometry(0.14 - i * 0.012, 0.018, 6, 10, Math.PI * 1.35), oldBoneMat);
+    rib.position.set(0, 0.36 + i * 0.085, 0.11 - i * 0.015);
+    rib.rotation.x = Math.PI / 2 + 0.22;
+    rib.rotation.z = Math.PI * 0.18;
+    feederSkeleton.add(rib);
+  }
+  const hSkull = makeHumanSkull();
+  hSkull.position.set(0.02, 0.84, 0.01);
+  hSkull.rotation.set(0.32, 0.18, -0.14);
+
+  // Arms slumped down to the floor
+  const hArmL = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.02, 0.56, 6), oldBoneMat);
+  hArmL.position.set(-0.22, 0.38, 0.14);
+  hArmL.rotation.set(-0.2, 0, 0.22);
+  const hArmR = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.02, 0.56, 6), oldBoneMat);
+  hArmR.position.set(0.22, 0.38, 0.16);
+  hArmR.rotation.set(-0.25, 0, -0.2);
+
+  // Legs stretched forward along the ground
+  const hLegL = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.024, 0.72, 6), oldBoneMat);
+  hLegL.position.set(-0.12, 0.07, 0.52);
+  hLegL.rotation.x = Math.PI / 2;
+  hLegL.rotation.z = 0.14;
+  const hLegR = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.024, 0.72, 6), oldBoneMat);
+  hLegR.position.set(0.14, 0.07, 0.5);
+  hLegR.rotation.x = Math.PI / 2;
+  hLegR.rotation.z = -0.22;
+
+  feederSkeleton.add(hPelvis, hSpine, hSkull, hArmL, hArmR, hLegL, hLegR);
+  // Placed right against the side/front base of the feed station
+  feederSkeleton.position.set(RITUAL_CX + 1.48, 0, RITUAL_CZ - INNER_FENCE_R + 0.34);
+  feederSkeleton.rotation.y = -0.35;
+  scene.add(feederSkeleton);
 
   // Flies swarm
   const FLY_COUNT = 140;
@@ -848,9 +927,11 @@ window.initRoom1 = function (ctx) {
       trapDoorTargetAngle = DOOR_OPEN_ANGLE;
       hatchOpen = true;
       hatchTargetAngle = Math.PI * 0.68;
-      messageText = 'OVERLORDS RELEASED YOU — EXIT OPEN.';
-      messageTimer = 6.5;
-      playCreak(false);
+      if (!activeCameraRef || activeCameraRef.position.x <= 250) {
+        messageText = 'OVERLORDS RELEASED YOU — EXIT OPEN.';
+        messageTimer = 6.5;
+        playCreak(false);
+      }
     }
   }
 
