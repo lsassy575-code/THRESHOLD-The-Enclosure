@@ -33,16 +33,17 @@ window.initRoom2 = function (ctx) {
   const interactables = [];
 
   // ---------------------------------------------------------------------------
-  // Door 2 Entrance + Live 3D RenderTarget Portal into Room 02
+  // Door 2 Entrance + Live 3D RenderTarget Portal showing the Yellow Maze Exit
   // ---------------------------------------------------------------------------
   const door2PortalRT = new THREE.WebGLRenderTarget(1024, 1024);
-  const door2PortalCam = new THREE.PerspectiveCamera(88, 1.36 / 2.38, 0.1, 60);
-  door2PortalCam.position.set(ROOM2_CX, 1.45, ROOM2_START_Z + 0.4);
-  door2PortalCam.lookAt(ROOM2_CX, 1.15, ROOM2_START_Z + 12.0);
+  const door2PortalCam = new THREE.PerspectiveCamera(75, 1.36 / 2.38, 0.1, 60);
+  // Aim out into the main yellow maze (same area Door 1/2 spit you out into)
+  door2PortalCam.position.set(20.0, 1.45, 21.4);
+  door2PortalCam.lookAt(24.0, 1.25, 10.0);
 
   const door2PortalMat = new THREE.MeshBasicMaterial({
     map: door2PortalRT.texture,
-    color: 0xb5ab8e
+    color: 0xffffff
   });
   const door2Recess = new THREE.Mesh(
     new THREE.PlaneGeometry(1.36, 2.38),
@@ -255,8 +256,8 @@ window.initRoom2 = function (ctx) {
       if (camera.position.x < 40 && door2Open &&
           Math.abs(camera.position.x - DOOR2_WORLD_X) < 0.72 &&
           camera.position.z > DOOR2_WORLD_Z - 0.4 && camera.position.z < DOOR2_WORLD_Z + 0.9) {
-        camera.position.x = ROOM2_CX;
-        camera.position.z = ROOM2_START_Z + 1.2;
+        camera.position.x = 20.0;
+        camera.position.z = 21.45;
       }
     },
     triggerInteract(type) {
