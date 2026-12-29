@@ -211,9 +211,33 @@ window.initRoom1 = function (ctx) {
   const roomCeil = new THREE.Mesh(new THREE.CircleGeometry(ROOM_WALL_R + 0.4, 32), roomFloorMat);
   roomCeil.rotation.x = Math.PI / 2;
   roomCeil.position.set(RITUAL_CX, roomH, RITUAL_CZ);
-  const roomWall = new THREE.Mesh(new THREE.CylinderGeometry(ROOM_WALL_R, ROOM_WALL_R, roomH, 32, 1, true), roomWallMat);
-  roomWall.position.set(RITUAL_CX, roomH / 2, RITUAL_CZ);
-  scene.add(roomFloor, roomCeil, roomWall);
+  // Cut a rectangular doorway hole in the circular wall for the crouch tunnel
+  const halfGapAngle = Math.asin((tunnelW / 2) / ROOM_WALL_R);
+  // In Three.js CylinderGeometry, theta = Math.PI is -Z (where the tunnel meets the room)
+  const mainWall = new THREE.Mesh(
+    new THREE.CylinderGeometry(
+      ROOM_WALL_R, ROOM_WALL_R, roomH,
+      32, 1, true,
+      Math.PI + halfGapAngle,
+      Math.PI * 2 - halfGapAngle * 2
+    ),
+    roomWallMat
+  );
+  mainWall.position.set(RITUAL_CX, roomH / 2, RITUAL_CZ);
+
+  const headerH = roomH - tunnelH;
+  const tunnelHeader = new THREE.Mesh(
+    new THREE.CylinderGeometry(
+      ROOM_WALL_R, ROOM_WALL_R, headerH,
+      6, 1, true,
+      Math.PI - halfGapAngle,
+      halfGapAngle * 2
+    ),
+    roomWallMat
+  );
+  tunnelHeader.position.set(RITUAL_CX, tunnelH + headerH / 2, RITUAL_CZ);
+
+  scene.add(roomFloor, roomCeil, mainWall, tunnelHeader);
 
   const sheepLight = new THREE.PointLight(0xffe9b5, 2.3, 18, 1.25);
   sheepLight.position.set(RITUAL_CX, 3.8, RITUAL_CZ);
