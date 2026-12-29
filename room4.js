@@ -22,7 +22,7 @@ window.initRoom4 = function (ctx) {
   const ROOM4_H = 3.8;
   const HATCH_R = 1.78;
 
-  // Room 1 enclosure center (for the bird's-eye portal looking down at the sheep)
+  // Room 1 enclosure center (for the observation portal looking down at the sheep)
   const R1_CX = 80.0;
   const R1_CZ = 34.0;
 
@@ -172,14 +172,14 @@ window.initRoom4 = function (ctx) {
   scene.add(mainLight, fillLight);
 
   // ---------------------------------------------------------------------------
-  // Bird's-Eye Portal in the Center Floor -> Looks straight down at Room 1 sheep
+  // Bird's-Eye Portal in the Center Floor -> 3/4 angled view of Room 1 sheep
   // ---------------------------------------------------------------------------
   const birdEyeRT = new THREE.WebGLRenderTarget(1024, 1024);
   const birdEyeCam = new THREE.PerspectiveCamera(78, 1.0, 0.1, 20);
-  // Positioned right inside Room 1's ceiling looking straight down at the sheep ring
-  birdEyeCam.position.set(R1_CX, 4.35, R1_CZ);
-  birdEyeCam.up.set(0, 0, -1);
-  birdEyeCam.lookAt(R1_CX, 0, R1_CZ);
+  // Positioned slightly south of center inside Room 1's ceiling for a readable 3/4 view
+  birdEyeCam.position.set(R1_CX, 4.25, R1_CZ + 1.85);
+  birdEyeCam.up.set(0, 1, 0);
+  birdEyeCam.lookAt(R1_CX, 0.75, R1_CZ);
 
   const birdEyeRecess = new THREE.Mesh(
     new THREE.CircleGeometry(HATCH_R, 32),
