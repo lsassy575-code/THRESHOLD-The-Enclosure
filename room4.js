@@ -1,20 +1,24 @@
 // room4.js — Seamless Room 04 module ("Overseer Floor 01")
 // Isolated at (270, 34) — matches index.html (x > 250) and room1.js overseerPortalCam.
-// Reached by climbing the rope out of Room 1's inner sheep pen during the hazmat phase.
+// One-shot tiny-lamb assembly (9 -> 8 on shelf, 1 -> 2 in waiting area) + ordered Overseer terminal sequence.
 window.initRoom4 = function (ctx) {
   const {
     scene,
     playCreak,
     playSlamTrap,
     isMuted,
-    onDropBackToRoom1
+    onDropBackToRoom1,
+    onLowerSheep,
+    onRetractRope,
+    onSealHatch,
+    onReleaseSubject,
+    onContainSubject
   } = ctx;
 
   function getAudioCtx() {
     return ctx.audioCtx;
   }
 
-  // Isolated Room 4 coordinates (matches room1.js)
   const ROOM4_CX = 270.0;
   const ROOM4_CZ = 34.0;
   const ROOM4_W = 11.0;
@@ -22,7 +26,6 @@ window.initRoom4 = function (ctx) {
   const ROOM4_H = 3.8;
   const HATCH_R = 1.78;
 
-  // Room 1 enclosure center (for the observation portal looking down at the sheep)
   const R1_CX = 80.0;
   const R1_CZ = 34.0;
 
@@ -30,14 +33,25 @@ window.initRoom4 = function (ctx) {
   let activeCameraRef = null;
   let messageText = '';
   let messageTimer = 0;
-
-  let hatchOpen = true;
   let dropPending = false;
+
+  // One-shot assembly state (runs ONCE when player enters Room 4)
+  let assemblyState = 'idle'; // idle | pick | carry | enlarge | slide | done
+  let assemblyTimer = 0;
+
+  // Ordered Overseer terminal sequence:
+  // 0 = ready to drop lamb
+  // 1 = lamb dropped, ready to retract rope
+  // 2 = rope retracted, ready to seal hatch & kill light
+  // 3 = hatch sealed, awaiting RELEASE or CONTAIN
+  // 4 = decision made (RELEASE or CONTAIN)
+  let termStep = 0;
+  let decisionText = '';
 
   const interactables = [];
 
   // ---------------------------------------------------------------------------
-  // Subtle Console Beep SFX
+  // SFX
   // ---------------------------------------------------------------------------
   function playConsoleBeep(freq = 520) {
     const audioCtx = getAudioCtx();
@@ -56,7 +70,7 @@ window.initRoom4 = function (ctx) {
   }
 
   // ---------------------------------------------------------------------------
-  // Helper: Procedural Steel / Console Canvas Textures
+  // Textures
   // ---------------------------------------------------------------------------
   function makeGridFloorTexture() {
     const c = document.createElement('canvas');
@@ -79,7 +93,7 @@ window.initRoom4 = function (ctx) {
     return tex;
   }
 
-  function makeScreenTexture(title, line1, line2, accent = '#7af0ff') {
+  function makeScreenCanvas(title, line1, line2, accent = '#7af0ff') {
     const c = document.createElement('canvas');
     c.width = 512; c.height = 256;
     const ctx2 = c.getContext('2d');
@@ -89,17 +103,20 @@ window.initRoom4 = function (ctx) {
     ctx2.lineWidth = 6;
     ctx2.strokeRect(10, 10, 492, 236);
     ctx2.fillStyle = accent;
-    ctx2.font = 'bold 30px Courier New, monospace';
+    ctx2.font = 'bold 28px Courier New, monospace';
     ctx2.textAlign = 'center';
     ctx2.fillText(title, 256, 62);
     ctx2.fillStyle = '#d9f6fa';
-    ctx2.font = '24px Courier New, monospace';
-    ctx2.fillText(line1, 256, 134);
-    ctx2.fillText(line2, 256, 178);
-    return new THREE.CanvasTexture(c);
+    ctx2.font = '23px Courier New, monospace';
+    ctx2.fillText(line1, 256, 130);
+    ctx2.fillText(line2, 256, 176);
+    return c;
   }
 
-  // Reusable sheep builder (matches Room 1 sheep silhouette)
+  function makeScreenTexture(title, line1, line2, accent = '#7af0ff') {
+    return new THREE.CanvasTexture(makeScreenCanvas(title, line1, line2, accent));
+  }
+
   function buildMiniSheep(scale = 1.0) {
     const g = new THREE.Group();
     const wMat = new THREE.MeshStandardMaterial({ color: 0xe6e0cf, roughness: 0.96 });
@@ -121,31 +138,17 @@ window.initRoom4 = function (ctx) {
   }
 
   // ---------------------------------------------------------------------------
-  // Room 4 Shell — Sterile Cool-Lit Observation Deck
+  // Room 4 Shell
   // ---------------------------------------------------------------------------
   const floorMat = new THREE.MeshStandardMaterial({
     map: makeGridFloorTexture(),
     roughness: 0.72,
     metalness: 0.25
   });
-  const wallMat = new THREE.MeshStandardMaterial({
-    color: 0xc2c9ce,
-    roughness: 0.85,
-    metalness: 0.08
-  });
-  const ceilMat = new THREE.MeshStandardMaterial({
-    color: 0x9fa8af,
-    roughness: 0.9
-  });
-  const steelMat = new THREE.MeshStandardMaterial({
-    color: 0x2c3238,
-    roughness: 0.45,
-    metalness: 0.75
-  });
-  const hazardMat = new THREE.MeshStandardMaterial({
-    color: 0xd4a42a,
-    roughness: 0.65
-  });
+  const wallMat = new THREE.MeshStandardMaterial({ color: 0xc2c9ce, roughness: 0.85, metalness: 0.08 });
+  const ceilMat = new THREE.MeshStandardMaterial({ color: 0x9fa8af, roughness: 0.9 });
+  const steelMat = new THREE.MeshStandardMaterial({ color: 0x2c3238, roughness: 0.45, metalness: 0.75 });
+  const hazardMat = new THREE.MeshStandardMaterial({ color: 0xd4a42a, roughness: 0.65 });
   const glassMat = new THREE.MeshBasicMaterial({
     color: 0x9be9ff,
     transparent: true,
@@ -156,29 +159,22 @@ window.initRoom4 = function (ctx) {
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(ROOM4_W, ROOM4_D), floorMat);
   floor.rotation.x = -Math.PI / 2;
   floor.position.set(ROOM4_CX, 0, ROOM4_CZ);
-
   const ceil = new THREE.Mesh(new THREE.PlaneGeometry(ROOM4_W, ROOM4_D), ceilMat);
   ceil.rotation.x = Math.PI / 2;
   ceil.position.set(ROOM4_CX, ROOM4_H, ROOM4_CZ);
-
   const wallN = new THREE.Mesh(new THREE.PlaneGeometry(ROOM4_W, ROOM4_H), wallMat);
   wallN.position.set(ROOM4_CX, ROOM4_H / 2, ROOM4_CZ - ROOM4_D / 2);
-
   const wallS = new THREE.Mesh(new THREE.PlaneGeometry(ROOM4_W, ROOM4_H), wallMat);
   wallS.rotation.y = Math.PI;
   wallS.position.set(ROOM4_CX, ROOM4_H / 2, ROOM4_CZ + ROOM4_D / 2);
-
   const wallW = new THREE.Mesh(new THREE.PlaneGeometry(ROOM4_D, ROOM4_H), wallMat);
   wallW.rotation.y = Math.PI / 2;
   wallW.position.set(ROOM4_CX - ROOM4_W / 2, ROOM4_H / 2, ROOM4_CZ);
-
   const wallE = new THREE.Mesh(new THREE.PlaneGeometry(ROOM4_D, ROOM4_H), wallMat);
   wallE.rotation.y = -Math.PI / 2;
   wallE.position.set(ROOM4_CX + ROOM4_W / 2, ROOM4_H / 2, ROOM4_CZ);
-
   scene.add(floor, ceil, wallN, wallS, wallW, wallE);
 
-  // Cool fluorescent ceiling panels & lights (visible looking up through Room 1's skylight)
   const lightPanelMat = new THREE.MeshBasicMaterial({ color: 0xe6f8ff });
   [
     [ROOM4_CX - 2.6, ROOM4_CZ - 2.6],
@@ -199,7 +195,7 @@ window.initRoom4 = function (ctx) {
   scene.add(mainLight, fillLight);
 
   // ---------------------------------------------------------------------------
-  // Bird's-Eye Portal in the Center Floor -> 3/4 angled view of Room 1 sheep
+  // Bird's-Eye Portal in the Center Floor -> 3/4 view of Room 1
   // ---------------------------------------------------------------------------
   const birdEyeRT = new THREE.WebGLRenderTarget(1024, 1024);
   const birdEyeCam = new THREE.PerspectiveCamera(78, 1.0, 0.1, 20);
@@ -215,17 +211,20 @@ window.initRoom4 = function (ctx) {
   birdEyeRecess.position.set(ROOM4_CX, 0.02, ROOM4_CZ);
   scene.add(birdEyeRecess);
 
-  const rimOuter = new THREE.Mesh(
-    new THREE.TorusGeometry(HATCH_R + 0.1, 0.1, 10, 32),
+  // Steel seal lid that slides closed across the floor hatch at Step 3
+  const sealLid = new THREE.Mesh(
+    new THREE.CircleGeometry(HATCH_R + 0.02, 32),
     steelMat
   );
+  sealLid.rotation.x = -Math.PI / 2;
+  sealLid.position.set(ROOM4_CX, 0.04, ROOM4_CZ);
+  sealLid.visible = false;
+  scene.add(sealLid);
+
+  const rimOuter = new THREE.Mesh(new THREE.TorusGeometry(HATCH_R + 0.1, 0.1, 10, 32), steelMat);
   rimOuter.rotation.x = Math.PI / 2;
   rimOuter.position.set(ROOM4_CX, 0.06, ROOM4_CZ);
-
-  const hazardRing = new THREE.Mesh(
-    new THREE.RingGeometry(HATCH_R + 0.16, HATCH_R + 0.42, 32),
-    hazardMat
-  );
+  const hazardRing = new THREE.Mesh(new THREE.RingGeometry(HATCH_R + 0.16, HATCH_R + 0.42, 32), hazardMat);
   hazardRing.rotation.x = -Math.PI / 2;
   hazardRing.position.set(ROOM4_CX, 0.015, ROOM4_CZ);
   scene.add(rimOuter, hazardRing);
@@ -256,32 +255,27 @@ window.initRoom4 = function (ctx) {
   scene.add(winchBar, winchDrum, winchCable);
 
   // ---------------------------------------------------------------------------
-  // West Wall: Tiny Sheep Specimen Rack (3x3 glass cages)
+  // West Wall: Tiny Lamb Rack (3x3 glass cages; cage #4 gets emptied permanently)
   // ---------------------------------------------------------------------------
   const RACK_X = ROOM4_CX - 4.7;
   const RACK_Z = ROOM4_CZ - 0.8;
   const rackGroup = new THREE.Group();
-
   const rackBack = new THREE.Mesh(new THREE.BoxGeometry(0.16, 2.75, 3.5), steelMat);
   rackBack.position.set(-0.32, 1.48, 0);
   rackGroup.add(rackBack);
 
   const cageSheep = [];
+  const PICK_INDEX = 4; // middle cage on the shelf
   for (let row = 0; row < 3; row++) {
     for (let col = 0; col < 3; col++) {
       const cy = 0.6 + row * 0.86;
       const cz = -1.05 + col * 1.05;
-
       const shelf = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.06, 0.92), steelMat);
       shelf.position.set(0, cy - 0.22, cz);
       rackGroup.add(shelf);
-
-      // Glass enclosure box
       const glassPane = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.64, 0.82), glassMat);
       glassPane.position.set(0.02, cy + 0.12, cz);
       rackGroup.add(glassPane);
-
-      // Tiny sheep inside the glass cage
       const tiny = buildMiniSheep(0.2);
       tiny.position.set(0.02, cy - 0.19, cz);
       tiny.rotation.y = Math.PI / 2;
@@ -292,18 +286,16 @@ window.initRoom4 = function (ctx) {
   rackGroup.position.set(RACK_X, 0, RACK_Z);
   scene.add(rackGroup);
 
-  const rackLabel = new THREE.Mesh(
-    new THREE.PlaneGeometry(2.1, 0.55),
-    new THREE.MeshBasicMaterial({
-      map: makeScreenTexture('STOCK: MINI', '9 / 9 STAGED', 'AUTO-FEED', '#7af0ff')
-    })
-  );
+  const rackLabelMat = new THREE.MeshBasicMaterial({
+    map: makeScreenTexture('STOCK: MINI', '9 / 9 STAGED', 'STANDBY', '#7af0ff')
+  });
+  const rackLabel = new THREE.Mesh(new THREE.PlaneGeometry(2.1, 0.55), rackLabelMat);
   rackLabel.rotation.y = Math.PI / 2;
   rackLabel.position.set(RACK_X - 0.22, 3.18, RACK_Z);
   scene.add(rackLabel);
 
   // ---------------------------------------------------------------------------
-  // Southwest Corner: Laser Enlarger Chamber + Robotic Pickup Arm
+  // Laser Enlarger Pad + Robotic Arm (one-shot pick -> enlarge -> waiting bay)
   // ---------------------------------------------------------------------------
   const PAD_X = ROOM4_CX - 3.65;
   const PAD_Z = ROOM4_CZ + 2.55;
@@ -317,7 +309,6 @@ window.initRoom4 = function (ctx) {
   padRing.rotation.x = -Math.PI / 2;
   padRing.position.set(PAD_X, 0.19, PAD_Z);
 
-  // Overhead laser emitter turret
   const laserMount = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.36, 0.32, 12), steelMat);
   laserMount.position.set(PAD_X, ROOM4_H - 0.24, PAD_Z);
   const laserBeamMat = new THREE.MeshBasicMaterial({
@@ -330,7 +321,6 @@ window.initRoom4 = function (ctx) {
   laserBeam.position.set(PAD_X, (ROOM4_H - 0.5) / 2 + 0.18, PAD_Z);
   scene.add(enlargerPad, padRing, laserMount, laserBeam);
 
-  // Robotic pickup arm pivoted between the rack and the enlarger pad
   const armPivot = new THREE.Group();
   armPivot.position.set(ROOM4_CX - 3.65, 1.95, ROOM4_CZ + 0.85);
   const armBoom = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 1.8), steelMat);
@@ -342,13 +332,13 @@ window.initRoom4 = function (ctx) {
   armPivot.add(armBoom, armDrop, armClaw);
   scene.add(armPivot);
 
-  // Active sheep moving through pick -> enlarge -> waiting area
+  // Active specimen starts hidden; becomes the 2nd full-sized sheep in the waiting area
   const activeSpecimen = buildMiniSheep(0.2);
   activeSpecimen.visible = false;
   scene.add(activeSpecimen);
 
   // ---------------------------------------------------------------------------
-  // South Wall: Waiting Area (full-sized sheep queued up to go down)
+  // South Wall: Waiting Area (starts with 1 sheep -> +1 enlarged = 2 sheep total)
   // ---------------------------------------------------------------------------
   const WAIT_Z = ROOM4_CZ + 4.35;
   const waitBayFloor = new THREE.Mesh(
@@ -359,7 +349,6 @@ window.initRoom4 = function (ctx) {
   waitBayFloor.position.set(ROOM4_CX - 1.1, 0.02, WAIT_Z);
   scene.add(waitBayFloor);
 
-  // Low yellow safety rail marking the waiting area
   const waitRail = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.08, 0.08), hazardMat);
   waitRail.position.set(ROOM4_CX - 1.1, 0.72, WAIT_Z - 0.92);
   scene.add(waitRail);
@@ -367,50 +356,83 @@ window.initRoom4 = function (ctx) {
   const waitingSheep1 = buildMiniSheep(0.72);
   waitingSheep1.position.set(ROOM4_CX - 0.15, 0, WAIT_Z);
   waitingSheep1.rotation.y = Math.PI;
-  const waitingSheep2 = buildMiniSheep(0.72);
-  waitingSheep2.position.set(ROOM4_CX - 1.65, 0, WAIT_Z);
-  waitingSheep2.rotation.y = Math.PI;
-  scene.add(waitingSheep1, waitingSheep2);
+  scene.add(waitingSheep1);
 
   // ---------------------------------------------------------------------------
-  // Overseer Control Console (North wall — visible from Room 1 skylight below)
+  // North Wall: Ordered Overseer Sequence Terminal
   // ---------------------------------------------------------------------------
   const consoleGroup = new THREE.Group();
-  const desk = new THREE.Mesh(new THREE.BoxGeometry(3.6, 1.05, 0.85), steelMat);
+  const desk = new THREE.Mesh(new THREE.BoxGeometry(4.2, 1.05, 0.9), steelMat);
   desk.position.set(0, 0.525, 0);
 
-  const monitorFrame = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.1, 0.12), steelMat);
-  monitorFrame.position.set(0, 1.68, -0.25);
+  const monitorFrame = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.18, 0.12), steelMat);
+  monitorFrame.position.set(0, 1.72, -0.25);
 
-  const screenMesh = new THREE.Mesh(
-    new THREE.PlaneGeometry(2.0, 0.94),
-    new THREE.MeshBasicMaterial({
-      map: makeScreenTexture('ENCLOSURE 01 — ACTIVE', 'SPECIMEN: REPLACED', 'CYCLE: CONTINUOUS')
-    })
-  );
-  screenMesh.position.set(0, 1.68, -0.18);
+  const screenMat = new THREE.MeshBasicMaterial({
+    map: makeScreenTexture('STEP 1 / 3: LOWER LAMB', 'CLICK [DROP] TO BEGIN', 'HATCH: OPEN', '#7af0ff')
+  });
+  const screenMesh = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 1.02), screenMat);
+  screenMesh.position.set(0, 1.72, -0.18);
   screenMesh.userData = { interact: 'overseerConsole', room: 'room4' };
 
-  const dropBtn = new THREE.Mesh(
-    new THREE.BoxGeometry(0.38, 0.14, 0.26),
-    new THREE.MeshStandardMaterial({ color: 0xc93b2f, emissive: 0x3b0c08, roughness: 0.4 })
-  );
-  dropBtn.position.set(1.05, 1.1, 0.12);
-  dropBtn.userData = { interact: 'dropHatch', room: 'room4' };
+  function makeDeskBtn(x, label, colorHex, emissiveHex, interactId) {
+    const mat = new THREE.MeshStandardMaterial({ color: colorHex, emissive: emissiveHex, roughness: 0.4 });
+    const btn = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.12, 0.24), mat);
+    btn.position.set(x, 1.11, 0.16);
+    btn.userData = { interact: interactId, room: 'room4' };
 
-  const dropLabel = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.65, 0.32),
-    new THREE.MeshBasicMaterial({
-      map: makeScreenTexture('HATCH', 'DROP IN', '', '#ff7b6b')
-    })
-  );
-  dropLabel.position.set(1.05, 1.38, -0.12);
-  dropLabel.rotation.x = -0.3;
+    const lbl = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.62, 0.22),
+      new THREE.MeshBasicMaterial({ map: makeScreenTexture(label, '', '', '#d9f6fa') })
+    );
+    lbl.position.set(x, 1.24, -0.06);
+    lbl.rotation.x = -0.35;
+    consoleGroup.add(btn, lbl);
+    interactables.push(btn);
+    return { btn, mat };
+  }
 
-  consoleGroup.add(desk, monitorFrame, screenMesh, dropBtn, dropLabel);
+  const bLower = makeDeskBtn(-1.4, 'DROP', 0x3eb84d, 0x103b16, 'seqLower');
+  const bRetract = makeDeskBtn(-0.7, 'ROPE', 0x3a6a8c, 0x0b1f2e, 'seqRetract');
+  const bSeal = makeDeskBtn(0.0, 'SEAL', 0x5c5c5c, 0x121212, 'seqSeal');
+  const bRelease = makeDeskBtn(0.85, 'RELEASE', 0x2f5e35, 0x081a0b, 'seqRelease');
+  const bContain = makeDeskBtn(1.55, 'CONTAIN', 0x6e2b25, 0x1c0806, 'seqContain');
+
+  consoleGroup.add(desk, monitorFrame, screenMesh);
   consoleGroup.position.set(ROOM4_CX, 0, ROOM4_CZ - 3.9);
   scene.add(consoleGroup);
-  interactables.push(screenMesh, dropBtn);
+  interactables.push(screenMesh);
+
+  function updateTerminalUI() {
+    if (screenMat.map) screenMat.map.dispose();
+    if (termStep === 0) {
+      screenMat.map = makeScreenTexture('STEP 1 / 3: LOWER LAMB', 'PRESS [DROP] TO LOWER', 'NEW SHEEP ON ROPE', '#7af0ff');
+      bLower.mat.emissive.setHex(0x1f6e29);
+      bRetract.mat.emissive.setHex(0x000000);
+      bSeal.mat.emissive.setHex(0x000000);
+      bRelease.mat.emissive.setHex(0x000000);
+      bContain.mat.emissive.setHex(0x000000);
+    } else if (termStep === 1) {
+      screenMat.map = makeScreenTexture('STEP 2 / 3: WINCH ROPE', 'SHEEP DELIVERED', 'PRESS [ROPE] TO RETRACT', '#ffd166');
+      bLower.mat.emissive.setHex(0x000000);
+      bRetract.mat.emissive.setHex(0x1e5c8a);
+      bSeal.mat.emissive.setHex(0x000000);
+    } else if (termStep === 2) {
+      screenMat.map = makeScreenTexture('STEP 3 / 3: SEAL HATCH', 'ROPE RETRACTED', 'PRESS [SEAL] — LIGHTS OFF', '#ffd166');
+      bRetract.mat.emissive.setHex(0x000000);
+      bSeal.mat.emissive.setHex(0x7a5c14);
+    } else if (termStep === 3) {
+      screenMat.map = makeScreenTexture('HATCH SEALED — CHOOSE', '[RELEASE] = OPEN DOOR', '[CONTAIN] = KEEP SHUT', '#ff8c7a');
+      bSeal.mat.emissive.setHex(0x000000);
+      bRelease.mat.emissive.setHex(0x1a7a2c);
+      bContain.mat.emissive.setHex(0x7a1a14);
+    } else {
+      screenMat.map = makeScreenTexture('SEQUENCE COMPLETE', `ORDER: ${decisionText}`, 'CYCLE LOGGED', '#7af0ff');
+      bRelease.mat.emissive.setHex(0x000000);
+      bContain.mat.emissive.setHex(0x000000);
+    }
+    screenMat.needsUpdate = true;
+  }
 
   // Locked bulkhead door on East wall hinting at Floor 02
   const lockDoor = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.35, 1.4), steelMat);
@@ -431,12 +453,20 @@ window.initRoom4 = function (ctx) {
       playerInRoom4 = true;
       dropPending = false;
       camera.position.set(ROOM4_CX + 1.8, 1.65, ROOM4_CZ + 2.8);
-      messageText = 'ROOM 04 — OVERSEER FLOOR 01.';
+      if (assemblyState === 'idle') {
+        assemblyState = 'pick';
+        assemblyTimer = 0;
+      }
+      termStep = 0;
+      sealLid.visible = false;
+      winchCable.visible = true;
+      updateTerminalUI();
+      messageText = 'ROOM 04 — COMPLETE THE OVERSEER SEQUENCE.';
       messageTimer = 4.5;
       playConsoleBeep(660);
     },
     renderPortal(renderer) {
-      if (!playerInRoom4) return;
+      if (!playerInRoom4 || sealLid.visible) return;
       const prevTarget = renderer.getRenderTarget();
       birdEyeRecess.visible = false;
       renderer.setRenderTarget(birdEyeRT);
@@ -450,12 +480,8 @@ window.initRoom4 = function (ctx) {
       const halfD = ROOM4_D / 2 - radius - 0.18;
       if (Math.abs(x - ROOM4_CX) > halfW) return false;
       if (Math.abs(z - ROOM4_CZ) > halfD) return false;
-      // Keep player outside the central bird's-eye hatch railing
-      const distCenter = Math.hypot(x - ROOM4_CX, z - ROOM4_CZ);
-      if (distCenter < railR + radius + 0.05) return false;
-      // Keep player from walking through the north console desk
-      if (z < ROOM4_CZ - 3.3 && Math.abs(x - ROOM4_CX) < 1.95) return false;
-      // Keep player out of the west specimen rack
+      if (Math.hypot(x - ROOM4_CX, z - ROOM4_CZ) < railR + radius + 0.05) return false;
+      if (z < ROOM4_CZ - 3.25 && Math.abs(x - ROOM4_CX) < 2.25) return false;
       if (x < ROOM4_CX - 3.9 && z > ROOM4_CZ - 2.7 && z < ROOM4_CZ + 1.2) return false;
       return true;
     },
@@ -471,15 +497,53 @@ window.initRoom4 = function (ctx) {
     },
     triggerInteract(type) {
       if (type === 'overseerConsole') {
-        playConsoleBeep(580);
-        messageText = 'LOG 01: SUBJECTS KEEP PRESSING "FEED". NONE ESCAPE.';
-        messageTimer = 4.2;
-      } else if (type === 'dropHatch') {
-        hatchOpen = true;
-        dropPending = true;
+        playConsoleBeep(540);
+        messageText = 'FOLLOW STEPS IN ORDER: DROP -> ROPE -> SEAL -> DECIDE.';
+        messageTimer = 3.5;
+      } else if (type === 'seqLower') {
+        if (termStep !== 0) { playConsoleBeep(240); return; }
+        termStep = 1;
+        playConsoleBeep(620);
+        if (typeof onLowerSheep === 'function') onLowerSheep();
+        updateTerminalUI();
+        messageText = 'NEW SHEEP LOWERED INTO ENCLOSURE 01.';
+        messageTimer = 3.0;
+      } else if (type === 'seqRetract') {
+        if (termStep !== 1) { playConsoleBeep(240); return; }
+        termStep = 2;
+        winchCable.visible = false;
+        playCreak(false);
+        if (typeof onRetractRope === 'function') onRetractRope();
+        updateTerminalUI();
+        messageText = 'ROPE RETRACTED.';
+        messageTimer = 2.6;
+      } else if (type === 'seqSeal') {
+        if (termStep !== 2) { playConsoleBeep(240); return; }
+        termStep = 3;
+        sealLid.visible = true;
         playSlamTrap();
-        messageText = 'DROPPING BACK INTO ENCLOSURE 01...';
-        messageTimer = 2.0;
+        if (typeof onSealHatch === 'function') onSealHatch();
+        updateTerminalUI();
+        messageText = 'SKYLIGHT SEALED & LIGHT OFF. CHOOSE: RELEASE OR CONTAIN.';
+        messageTimer = 4.2;
+      } else if (type === 'seqRelease') {
+        if (termStep !== 3) { playConsoleBeep(240); return; }
+        termStep = 4;
+        decisionText = 'RELEASE';
+        playConsoleBeep(760);
+        if (typeof onReleaseSubject === 'function') onReleaseSubject();
+        updateTerminalUI();
+        messageText = 'DOOR BELOW UNLOCKED — SUBJECT RELEASED.';
+        messageTimer = 4.2;
+      } else if (type === 'seqContain') {
+        if (termStep !== 3) { playConsoleBeep(240); return; }
+        termStep = 4;
+        decisionText = 'CONTAIN';
+        playSlamTrap();
+        if (typeof onContainSubject === 'function') onContainSubject();
+        updateTerminalUI();
+        messageText = 'DOOR BELOW SEALED — SUBJECT CONTAINED.';
+        messageTimer = 4.2;
       } else if (type === 'lockedFloor2') {
         playCreak(true);
         playConsoleBeep(260);
@@ -489,71 +553,84 @@ window.initRoom4 = function (ctx) {
     },
     getPrompt(target) {
       if (messageTimer > 0) return messageText;
-      if (target === 'overseerConsole') return 'CLICK/TAP TO READ LOG';
-      if (target === 'dropHatch') return 'CLICK/TAP TO DROP BACK TO ROOM 01';
+      if (target === 'seqLower') return termStep === 0 ? 'STEP 1: DROP NEW SHEEP' : 'STEP ALREADY DONE';
+      if (target === 'seqRetract') return termStep === 1 ? 'STEP 2: RETRACT ROPE' : 'LOCKED — DROP SHEEP FIRST';
+      if (target === 'seqSeal') return termStep === 2 ? 'STEP 3: SEAL HATCH & LIGHTS OFF' : 'LOCKED — RETRACT ROPE FIRST';
+      if (target === 'seqRelease') return termStep === 3 ? 'RELEASE — OPEN DOOR IN ROOM 01' : 'AWAITING SEAL';
+      if (target === 'seqContain') return termStep === 3 ? 'CONTAIN — KEEP DOOR SHUT' : 'AWAITING SEAL';
+      if (target === 'overseerConsole') return 'OVERSEER TERMINAL';
       if (target === 'lockedFloor2') return 'FLOOR 02 — LOCKED';
       return '';
     },
     update(dt, tSec) {
       if (messageTimer > 0) messageTimer -= dt;
-      winchDrum.rotation.x = tSec * 0.15;
+      if (winchCable.visible) winchDrum.rotation.x = tSec * 0.15;
 
-      // Subtle idle bob for the tiny sheep inside the glass cages
-      for (const s of cageSheep) {
+      for (let i = 0; i < cageSheep.length; i++) {
+        const s = cageSheep[i];
+        if (!s.mesh.visible) continue;
         s.mesh.rotation.y = Math.PI / 2 + Math.sin(tSec * 1.1 + s.phase) * 0.18;
       }
-      // Subtle idle sway for the queued full-size sheep
       waitingSheep1.rotation.y = Math.PI + Math.sin(tSec * 0.6) * 0.1;
-      waitingSheep2.rotation.y = Math.PI + Math.cos(tSec * 0.5) * 0.1;
 
-      // Continuous 10s loop: pick tiny sheep -> swing to pad -> laser enlarge -> slide to waiting bay
-      const cycle = tSec % 10.0;
-      if (cycle < 2.2) {
-        // Swing arm toward glass rack & pick up tiny sheep
-        const p = cycle / 2.2;
-        armPivot.rotation.y = Math.sin(p * Math.PI * 0.5) * 0.55;
-        laserBeamMat.opacity = 0;
-        activeSpecimen.visible = false;
-      } else if (cycle < 4.4) {
-        // Carry tiny sheep over to the enlarger pad
-        const p = (cycle - 2.2) / 2.2;
-        armPivot.rotation.y = 0.55 + p * (Math.PI - 0.55);
-        activeSpecimen.visible = true;
-        activeSpecimen.scale.setScalar(0.2);
-        const a = armPivot.rotation.y;
-        activeSpecimen.position.set(
-          armPivot.position.x - Math.sin(a) * 1.7,
-          0.95 - p * 0.72,
-          armPivot.position.z - Math.cos(a) * 1.7
-        );
-        laserBeamMat.opacity = 0;
-      } else if (cycle < 7.2) {
-        // Laser beam fires and scales sheep from 0.2 -> 0.78 on the pad
-        const p = (cycle - 4.4) / 2.8;
-        armPivot.rotation.y = Math.PI;
-        activeSpecimen.visible = true;
-        activeSpecimen.position.set(PAD_X, 0.19, PAD_Z);
-        activeSpecimen.rotation.y = tSec * 1.2;
-        activeSpecimen.scale.setScalar(0.2 + p * 0.58);
-        laserBeamMat.opacity = 0.35 + Math.sin(tSec * 28) * 0.12;
-      } else if (cycle < 9.2) {
-        // Slide enlarged sheep toward the waiting bay
-        const p = (cycle - 7.2) / 2.0;
-        laserBeamMat.opacity = 0;
-        activeSpecimen.visible = true;
-        activeSpecimen.scale.setScalar(0.78);
-        activeSpecimen.rotation.y = Math.PI;
-        activeSpecimen.position.set(
-          PAD_X + p * (ROOM4_CX - 2.8 - PAD_X),
-          0.19 * (1 - p),
-          PAD_Z + p * (WAIT_Z - PAD_Z)
-        );
-      } else {
-        // Brief pause before next cycle
-        const p = (cycle - 9.2) / 0.8;
-        armPivot.rotation.y = Math.PI * (1 - p);
-        laserBeamMat.opacity = 0;
-        activeSpecimen.visible = false;
+      // One-shot assembly: pick 1 lamb from cage #4 (never replaced) -> enlarge -> park in waiting bay (2 total)
+      if (assemblyState !== 'idle' && assemblyState !== 'done') {
+        assemblyTimer += dt;
+        if (assemblyState === 'pick') {
+          const p = Math.min(1, assemblyTimer / 1.8);
+          armPivot.rotation.y = p * 0.55;
+          if (p >= 1) {
+            cageSheep[PICK_INDEX].mesh.visible = false; // permanently empty cage
+            if (rackLabelMat.map) rackLabelMat.map.dispose();
+            rackLabelMat.map = makeScreenTexture('STOCK: MINI', '8 / 9 STAGED', '1 DISPATCHED', '#ffd166');
+            rackLabelMat.needsUpdate = true;
+            assemblyState = 'carry';
+            assemblyTimer = 0;
+          }
+        } else if (assemblyState === 'carry') {
+          const p = Math.min(1, assemblyTimer / 2.0);
+          armPivot.rotation.y = 0.55 + p * (Math.PI - 0.55);
+          activeSpecimen.visible = true;
+          activeSpecimen.scale.setScalar(0.2);
+          const a = armPivot.rotation.y;
+          activeSpecimen.position.set(
+            armPivot.position.x - Math.sin(a) * 1.7,
+            0.95 - p * 0.72,
+            armPivot.position.z - Math.cos(a) * 1.7
+          );
+          if (p >= 1) {
+            assemblyState = 'enlarge';
+            assemblyTimer = 0;
+          }
+        } else if (assemblyState === 'enlarge') {
+          const p = Math.min(1, assemblyTimer / 2.4);
+          armPivot.rotation.y = Math.PI;
+          activeSpecimen.position.set(PAD_X, 0.19, PAD_Z);
+          activeSpecimen.rotation.y = tSec * 1.2;
+          activeSpecimen.scale.setScalar(0.2 + p * 0.52);
+          laserBeamMat.opacity = 0.35 + Math.sin(tSec * 28) * 0.12;
+          if (p >= 1) {
+            laserBeamMat.opacity = 0;
+            assemblyState = 'slide';
+            assemblyTimer = 0;
+          }
+        } else if (assemblyState === 'slide') {
+          const p = Math.min(1, assemblyTimer / 1.8);
+          activeSpecimen.scale.setScalar(0.72);
+          activeSpecimen.rotation.y = Math.PI;
+          activeSpecimen.position.set(
+            PAD_X + p * (ROOM4_CX - 1.65 - PAD_X),
+            0.19 * (1 - p),
+            PAD_Z + p * (WAIT_Z - PAD_Z)
+          );
+          if (p >= 1) {
+            assemblyState = 'done';
+            activeSpecimen.position.set(ROOM4_CX - 1.65, 0, WAIT_Z);
+            armPivot.rotation.y = 0;
+          }
+        }
+      } else if (assemblyState === 'done') {
+        activeSpecimen.rotation.y = Math.PI + Math.cos(tSec * 0.5) * 0.1;
       }
     }
   };
