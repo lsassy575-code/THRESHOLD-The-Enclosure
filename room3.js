@@ -1,6 +1,6 @@
 // room3.js — Seamless Room 03 module ("The Doorway Vault")
 // Door 3 mounted flush against the NORTH face of pillar (row 4, col 3 -> x=12, z=16, front face z=14)
-// Contains 12 doors: 11 dead ends, 1 real entrance into a crouch tunnel that drops you into Room 1's inner ring.
+// Contains 12 doors: 11 dead ends, 1 real entrance into a crouch tunnel that slides & drops you into Room 1's inner ring.
 // Escaped flies burst out of the corridor portal when the real door is opened, then vanish to recycle.
 window.initRoom3 = function (ctx) {
   const { scene, makeWoodTexture, playCreak, onExitRoom3, onDropIntoRoom1 } = ctx;
@@ -21,7 +21,7 @@ window.initRoom3 = function (ctx) {
   const REAL_DOOR_INDEX = 7; // right side, 2nd slot from front (0..5 left, 6..11 right)
   const TUNNEL_START_X = HALL_RIGHT_X + 0.12;
   const TUNNEL_END_X = 222.0;
-  const TUNNEL_DROP_X = HALL_RIGHT_X + 2.2; // fall in after just a short crawl
+  const TUNNEL_DROP_X = HALL_RIGHT_X + 2.2; // auto-slide triggers a short crawl in
   const TUNNEL_H = 1.35;
   const TUNNEL_W = 1.24;
 
@@ -39,6 +39,11 @@ window.initRoom3 = function (ctx) {
 
   let messageText = '';
   let messageTimer = 0;
+
+  // Automatic forward push down the crawl space
+  let isAutoSliding = false;
+  let slideCameraRef = null;
+  const SLIDE_SPEED = 7.5; // adjust faster/slower to taste
 
   const woodMat = new THREE.MeshStandardMaterial({ map: makeWoodTexture('#463222'), roughness: 0.92 });
   const darkWoodMat = new THREE.MeshStandardMaterial({ map: makeWoodTexture('#241911'), roughness: 0.96 });
@@ -351,6 +356,9 @@ window.initRoom3 = function (ctx) {
     armTunnelFlies() {
       doorFliesArmed = true;
     },
+    isSliding() {
+      return isAutoSliding;
+    },
     renderPortal(renderer) {
       const prevTarget = renderer.getRenderTarget();
 
@@ -433,12 +441,13 @@ window.initRoom3 = function (ctx) {
         return;
       }
 
-      // Drop straight into Room 1's inner sheep pen just a short crawl into the tunnel
-      if (camera.position.x >= TUNNEL_DROP_X && camera.position.x < 250 &&
+      // Start automatic forward push a short distance into the tunnel
+      if (!isAutoSliding && camera.position.x >= TUNNEL_DROP_X && camera.position.x < TUNNEL_END_X - 0.8 &&
           Math.abs(camera.position.z - realDoorZ) < 0.75) {
-        if (typeof onDropIntoRoom1 === 'function') {
-          onDropIntoRoom1(camera);
-        }
+        isAutoSliding = true;
+        slideCameraRef = camera;
+        messageText = 'SOMETHING PULLS YOU FORWARD...';
+        messageTimer = 2.2;
       }
     },
     triggerInteract(type) {
@@ -520,6 +529,19 @@ window.initRoom3 = function (ctx) {
         }
         if (!anyLeft) {
           doorFliesActive = false;
+        }
+      }
+
+      if (isAutoSliding && slideCameraRef) {
+        slideCameraRef.position.x += SLIDE_SPEED * dt;
+        slideCameraRef.position.z += (realDoorZ - slideCameraRef.position.z) * Math.min(1, dt * 8);
+        if (slideCameraRef.position.x >= TUNNEL_END_X - 0.8) {
+          isAutoSliding = false;
+          const cam = slideCameraRef;
+          slideCameraRef = null;
+          if (typeof onDropIntoRoom1 === 'function') {
+            onDropIntoRoom1(cam);
+          }
         }
       }
     }
