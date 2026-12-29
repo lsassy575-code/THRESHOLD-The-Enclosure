@@ -347,14 +347,22 @@
     for (let x = 0; x < MAP[z].length; x++) {
       const wx = x * TILE_SIZE, wz = z * TILE_SIZE;
       if (MAP[z][x] === 1) {
-        const wall = new THREE.Mesh(wallGeo, wallMat); wall.position.set(wx, WALL_HEIGHT / 2, wz); scene.add(wall);
-      } else if ((x + z) % 2 === 0) {
-        const isFlicker = (x === 3 && z === 5) || (x === 7 && z === 4) || (x === 5 && z === 8);
-        const panelMat = new THREE.MeshBasicMaterial({ color: 0xf7f1c6 });
-        const panel = new THREE.Mesh(panelGeo, panelMat); panel.rotation.x = Math.PI / 2; panel.position.set(wx, WALL_HEIGHT - 0.02, wz); scene.add(panel);
-        if (x % 2 === 1 && z % 2 === 1) {
-          const light = new THREE.PointLight(0xf3e8a6, 1.35, 13, 1.4); light.position.set(wx, WALL_HEIGHT - 0.35, wz); scene.add(light);
-          lights.push({ light, panelMat, baseIntensity: 1.35, flicker: isFlicker, seed: Math.random() * 100 });
+        if (x === 5 && z === 6) {
+          // Real 3D doorway cutout for the hatch (left, right, top)
+          const doorW = 1.24, doorH = 1.28;
+          const sideW = (TILE_SIZE - doorW) / 2;
+          const leftW = new THREE.Mesh(new THREE.BoxGeometry(sideW, WALL_HEIGHT, TILE_SIZE), wallMat);
+          leftW.position.set(wx - (doorW + sideW) / 2, WALL_HEIGHT / 2, wz);
+          const rightW = new THREE.Mesh(new THREE.BoxGeometry(sideW, WALL_HEIGHT, TILE_SIZE), wallMat);
+          rightW.position.set(wx + (doorW + sideW) / 2, WALL_HEIGHT / 2, wz);
+          const topH = WALL_HEIGHT - doorH;
+          const topW = new THREE.Mesh(new THREE.BoxGeometry(doorW, topH, TILE_SIZE), wallMat);
+          topW.position.set(wx, doorH + topH / 2, wz);
+          scene.add(leftW, rightW, topW);
+        } else {
+          const wall = new THREE.Mesh(wallGeo, wallMat);
+          wall.position.set(wx, WALL_HEIGHT / 2, wz);
+          scene.add(wall);
         }
       }
     }
