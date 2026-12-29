@@ -213,7 +213,7 @@ window.initRoom1 = function (ctx) {
   scene.add(tunnelExitPortal);
 
   // ---------------------------------------------------------------------------
-  // Blackened Shapeshifter Creature (dashes left-to-right across exit portal)
+  // Blackened Shapeshifter Creature (dashes left-to-right straight into Door 2)
   // ---------------------------------------------------------------------------
   const creatureGroup = new THREE.Group();
   const creatureMat = new THREE.MeshBasicMaterial({ color: 0x050404 });
@@ -521,7 +521,7 @@ window.initRoom1 = function (ctx) {
           creatureDashActive = true;
           creatureDashElapsed = 0;
           creatureGroup.visible = true;
-          creatureGroup.position.set(HATCH_WORLD_X - 4.2, 0, HATCH_WORLD_Z - 3.8);
+          creatureGroup.position.set(15.5, 0, 16.5);
           playCreatureDashSfx();
           if (typeof onCreatureDash === 'function') onCreatureDash();
         }
@@ -564,14 +564,14 @@ window.initRoom1 = function (ctx) {
       trapDoorAngle += (trapDoorTargetAngle - trapDoorAngle) * Math.min(1, dt * 9);
       trapDoorPivot.rotation.y = trapDoorAngle;
 
-      // Animate the jerky, unnatural shapeshifter dash across the yellow maze
+      // Animate the jerky, unnatural shapeshifter dash across the yellow maze into Door 2 at (24.0, 10.0)
       if (creatureDashActive) {
         creatureDashElapsed += dt;
         const p = Math.min(1, creatureDashElapsed / CREATURE_DASH_DURATION);
         // Step-quantized motion makes it look eerily low-framerate and unnatural
         const jp = Math.floor(p * 11) / 11;
-        creatureGroup.position.x = (HATCH_WORLD_X - 4.2) + jp * 8.8;
-        creatureGroup.position.z = (HATCH_WORLD_Z - 3.8) + Math.sin(jp * Math.PI * 5) * 0.25;
+        creatureGroup.position.x = 15.5 + jp * (24.0 - 15.5);
+        creatureGroup.position.z = 16.5 + jp * (10.2 - 16.5) + Math.sin(jp * Math.PI * 5) * 0.2;
         creatureGroup.position.y = Math.abs(Math.sin(jp * Math.PI * 6)) * 0.14;
         cTorso.rotation.z = Math.sin(tSec * 45) * 0.28;
         cHead.rotation.z = Math.cos(tSec * 52) * 0.42;
