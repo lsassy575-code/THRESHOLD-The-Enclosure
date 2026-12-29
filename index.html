@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
 <title>THRESHOLD</title>
 <style>
-- {
+  * {
     box-sizing: border-box;
     -webkit-touch-callout: none;
     -webkit-user-select: none;
@@ -325,9 +325,9 @@
   const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.1, 60);
   camera.rotation.order = 'YXZ';
   camera.position.set(5 * TILE_SIZE, STAND_HEIGHT, 5 * TILE_SIZE);
- let yaw = Math.PI, pitch = -0.12;
-camera.rotation.y = yaw;
-camera.rotation.x = pitch;
+  let yaw = Math.PI, pitch = -0.12;
+  camera.rotation.y = yaw;
+  camera.rotation.x = pitch;
 
   scene.add(new THREE.AmbientLight(0xd9c982, 0.52));
 
@@ -531,6 +531,7 @@ camera.rotation.x = pitch;
       if (msg) { promptEl.textContent = msg; promptEl.classList.add('visible'); }
       else { promptEl.classList.remove('visible'); }
     }
+    room1.renderPortal(renderer);
     renderer.render(scene, camera);
   }
   updateTouchUI();
