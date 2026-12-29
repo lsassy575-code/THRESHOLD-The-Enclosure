@@ -1,7 +1,7 @@
 // room1.js — Seamless Room 01 module ("The Enclosure")
 // Two-way live 3D RenderTarget portal + double-sided FEED trap + tunnel drop-in ceiling portal
 // + live Overseer Floor (Room 4) skylight portal + auto-snap climbable rope escape + tunnel-linked shadow creature
-// + ordered Overseer release sequence + experiment stat tracking for Room 4's leaderboard
+// + ordered Overseer release sequence + temporary-enlargement sheep shrink after 5 feeds + stats for Room 4
 window.initRoom1 = function (ctx) {
   const {
     scene,
@@ -50,6 +50,12 @@ window.initRoom1 = function (ctx) {
   const T_SWARM = 38;     // 26 -> 38s: flies swarm & sheep turns black (12s)
   const T_DISPERSE = 42;  // 38 -> 42s: flies fly up into ceiling portal & skeleton reveals (4s)
   const T_HAZMAT = 68;    // 42 -> 68s: lower sheep -> retract rope -> seal hatch -> release
+
+  // Temporary enlargement wear-off (feeding 5+ times reveals the sheep is originally tiny!)
+  const SHRINK_FEED_THRESHOLD = 5;
+  const SHEEP_MINI_SCALE = 0.26;
+  let sheepScale = 1.0;
+  let sheepShrank = false;
 
   let hatchOpen = false;
   let hatchAngle = 0;
@@ -120,11 +126,13 @@ window.initRoom1 = function (ctx) {
 
     osc1.type = 'sawtooth';
     osc2.type = 'triangle';
-    const baseFreq = dying ? 205 : (310 + Math.random() * 55);
+    // Higher pitch if the sheep has shrunk back to mini lamb size
+    const pitchMult = sheepShrank ? 1.55 : 1.0;
+    const baseFreq = (dying ? 205 : (310 + Math.random() * 55)) * pitchMult;
     osc1.frequency.setValueAtTime(baseFreq, now);
-    osc1.frequency.exponentialRampToValueAtTime(dying ? 90 : baseFreq * 0.86, now + (dying ? 1.5 : 0.55));
+    osc1.frequency.exponentialRampToValueAtTime(dying ? 90 * pitchMult : baseFreq * 0.86, now + (dying ? 1.5 : 0.55));
     osc2.frequency.setValueAtTime(baseFreq * 1.98, now);
-    osc2.frequency.exponentialRampToValueAtTime(dying ? 175 : baseFreq * 1.7, now + (dying ? 1.5 : 0.55));
+    osc2.frequency.exponentialRampToValueAtTime(dying ? 175 * pitchMult : baseFreq * 1.7, now + (dying ? 1.5 : 0.55));
 
     lfo.frequency.value = dying ? 6.5 : 15.5;
     lfoGain.gain.value = dying ? 18 : 28;
@@ -133,7 +141,7 @@ window.initRoom1 = function (ctx) {
     lfoGain.connect(osc2.frequency);
 
     filter.type = 'bandpass';
-    filter.frequency.value = dying ? 480 : 880;
+    filter.frequency.value = (dying ? 480 : 880) * (sheepShrank ? 1.35 : 1.0);
     filter.Q.value = 1.9;
 
     const dur = dying ? 1.55 : 0.58;
@@ -147,6 +155,23 @@ window.initRoom1 = function (ctx) {
     g.connect(audioCtx.destination);
     osc1.start(now); osc2.start(now); lfo.start(now);
     osc1.stop(now + dur + 0.06); osc2.stop(now + dur + 0.06); lfo.stop(now + dur + 0.06);
+  }
+
+  function playShrinkSfx() {
+    const audioCtx = getAudioCtx();
+    if (!audioCtx || isMuted()) return;
+    if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+    const now = audioCtx.currentTime;
+    const osc = audioCtx.createOscillator();
+    const g = audioCtx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(640, now);
+    osc.frequency.exponentialRampToValueAtTime(140, now + 1.15);
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.11, now + 0.08);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 1.2);
+    osc.connect(g); g.connect(audioCtx.destination);
+    osc.start(now); osc.stop(now + 1.25);
   }
 
   function ensureFlyNodes() {
@@ -786,9 +811,13 @@ window.initRoom1 = function (ctx) {
     activeSheep = nextSheep;
     activeSheep.group.position.set(RITUAL_CX, 0, RITUAL_CZ);
     activeSheep.group.rotation.set(0, 0, 0);
+    activeSheep.group.scale.setScalar(1.0);
     activeSheep.woolMat.color.setHex(0xe6e0cf);
     activeSheep.group.visible = true;
 
+    sheepScale = 1.0;
+    sheepShrank = false;
+    skeletonGroup.scale.setScalar(1.0);
     skeletonGroup.visible = false;
     boneMat.opacity = 1;
     overlordGroup.visible = false;
@@ -814,7 +843,6 @@ window.initRoom1 = function (ctx) {
       hatchOpen = false;
       hatchTargetAngle = 0;
     } else if (releaseOuter) {
-      // Only open the door AFTER sheep has dropped, rope retracted, and hatch sealed!
       if (!creatureDone) creatureArmed = true;
       trapDoorClosed = false;
       trapDoorTargetAngle = DOOR_OPEN_ANGLE;
@@ -832,6 +860,7 @@ window.initRoom1 = function (ctx) {
       return {
         feedCount,
         waitSeconds: Math.round(starveWaitSec),
+        sheepShrank,
         ropeVisible: overlordGroup.visible && rope.visible,
         ropeY: rope.position.y,
         phase: cyclePhase
@@ -855,44 +884,6 @@ window.initRoom1 = function (ctx) {
       sheepLight.color.setHex(0xc96f55);
       messageText = 'TRAPPED IN THE ENCLOSURE. WAIT FOR THE OVERLORDS.';
       messageTimer = 5.0;
-    },
-    // Optional hooks retained for backwards compatibility
-    overseerLowerSheep() {
-      const nextSheep = (activeSheep === sheep1) ? sheep2 : sheep1;
-      nextSheep.group.rotation.set(0, 0, 0);
-      nextSheep.woolMat.color.setHex(0xe6e0cf);
-      nextSheep.group.position.set(RITUAL_CX, 0, RITUAL_CZ);
-      nextSheep.group.visible = true;
-      skeletonGroup.visible = false;
-      activeSheep.group.visible = false;
-      activeSheep = nextSheep;
-    },
-    overseerRetractRope() {
-      rope.visible = false;
-      ropeHitbox.visible = false;
-    },
-    overseerSealHatch() {
-      overlordGroup.visible = false;
-      sheepLight.intensity = 0.85;
-      sheepLight.color.setHex(0xc96f55);
-    },
-    overseerRelease() {
-      trapDoorClosed = false;
-      trapDoorTargetAngle = DOOR_OPEN_ANGLE;
-      hatchOpen = true;
-      hatchTargetAngle = Math.PI * 0.68;
-      messageText = 'EXIT UNLOCKED.';
-      messageTimer = 4.0;
-      playCreak(false);
-    },
-    overseerContain() {
-      trapDoorClosed = true;
-      trapDoorTargetAngle = DOOR_SEALED_ANGLE;
-      hatchOpen = false;
-      hatchTargetAngle = 0;
-      trappedElapsed = 0;
-      cyclePhase = 'alive';
-      playSlamTrap();
     },
     isPlayerInInnerPen() {
       return playerInInnerPen;
@@ -1031,8 +1022,16 @@ window.initRoom1 = function (ctx) {
         playFeedBeep();
         spawnFoodPellets();
         playSheepBleat(false);
-        messageText = playerInInnerPen ? 'FEEDING DOES NOTHING...' : 'SHEEP FED (+HEALTH)';
-        messageTimer = 1.8;
+
+        if (!sheepShrank && feedCount >= SHRINK_FEED_THRESHOLD) {
+          sheepShrank = true;
+          playShrinkSfx();
+          messageText = 'ENLARGEMENT WEARING OFF... THE SHEEP IS SHRINKING!';
+          messageTimer = 4.2;
+        } else {
+          messageText = playerInInnerPen ? 'FEEDING DOES NOTHING...' : 'SHEEP FED (+HEALTH)';
+          messageTimer = 1.8;
+        }
       } else if (type === 'climbRope' && cyclePhase === 'hazmat' && playerInInnerPen && !isClimbingRope && !ropeSnapped && rope.visible) {
         isClimbingRope = true;
         isFallingFromRope = false;
@@ -1060,6 +1059,12 @@ window.initRoom1 = function (ctx) {
       hatchPivot.rotation.y = hatchAngle;
       trapDoorAngle += (trapDoorTargetAngle - trapDoorAngle) * Math.min(1, dt * 9);
       trapDoorPivot.rotation.y = trapDoorAngle;
+
+      // Smoothly shrink the active sheep (and its future skeleton) when enlargement wears off
+      const targetScale = sheepShrank ? SHEEP_MINI_SCALE : 1.0;
+      sheepScale += (targetScale - sheepScale) * Math.min(1, dt * 2.2);
+      activeSheep.group.scale.setScalar(sheepScale);
+      skeletonGroup.scale.setScalar(sheepScale);
 
       if (isClimbingRope && activeCameraRef) {
         climbY += dt * 0.62;
@@ -1140,6 +1145,8 @@ window.initRoom1 = function (ctx) {
 
       if (cyclePhase === 'alive') {
         healthBarGroup.visible = true;
+        // Track the health bar right above the sheep even as it shrinks down
+        healthBarGroup.position.y = 0.65 + sheepScale * 1.4;
         const hp = Math.max(0, Math.min(1, 1 - trappedElapsed / T_STARVE));
         hbFill.scale.x = Math.max(0.001, hp);
         hbFill.position.x = -(1 - hp) * 0.61;
@@ -1188,7 +1195,7 @@ window.initRoom1 = function (ctx) {
         updateFlyAudio(0, tSec, isMuted());
         const p = (trappedElapsed - T_STARVE) / (T_SIDE - T_STARVE);
         activeSheep.group.rotation.z = p * (Math.PI / 2);
-        activeSheep.group.position.y = -p * 0.25;
+        activeSheep.group.position.y = -p * 0.25 * sheepScale;
       } else if (trappedElapsed >= T_SIDE && trappedElapsed < T_BACK) {
         if (cyclePhase !== 'dying_back') {
           cyclePhase = 'dying_back';
@@ -1200,7 +1207,7 @@ window.initRoom1 = function (ctx) {
         updateFlyAudio(0, tSec, isMuted());
         const p = (trappedElapsed - T_SIDE) / (T_BACK - T_SIDE);
         activeSheep.group.rotation.z = (Math.PI / 2) + p * (Math.PI / 2);
-        activeSheep.group.position.y = -0.25 + p * 1.15;
+        activeSheep.group.position.y = (-0.25 + p * 1.15) * sheepScale;
       } else if (trappedElapsed >= T_BACK && trappedElapsed < T_SWARM) {
         cyclePhase = 'swarm';
         const p = (trappedElapsed - T_BACK) / (T_SWARM - T_BACK);
@@ -1211,10 +1218,10 @@ window.initRoom1 = function (ctx) {
           const f = flies[i];
           f.mesh.visible = i < activeCount;
           if (f.mesh.visible) {
-            const r = f.radius * (1 - p * 0.55);
+            const r = f.radius * (1 - p * 0.55) * Math.max(0.35, sheepScale);
             f.mesh.position.set(
               RITUAL_CX + Math.cos(tSec * f.speed + f.phase) * r,
-              0.35 + Math.sin(tSec * f.speed * 1.3 + f.phase) * 0.35 + (f.height * (1 - p * 0.45)),
+              0.12 + (0.23 + Math.sin(tSec * f.speed * 1.3 + f.phase) * 0.35 + (f.height * (1 - p * 0.45))) * Math.max(0.35, sheepScale),
               RITUAL_CZ + Math.sin(tSec * f.speed + f.phase) * r
             );
           }
@@ -1256,13 +1263,13 @@ window.initRoom1 = function (ctx) {
           cyclePhase = 'hazmat';
           playedRetractSound = false;
           playedSealSound = false;
-          // Door stays CLOSED until sheep lowers -> rope retracts -> hatch seals!
           overlordGroup.visible = true;
           rope.visible = true;
           ropeHitbox.visible = true;
           ropeSnapped = false;
           const nextSheep = (activeSheep === sheep1) ? sheep2 : sheep1;
           nextSheep.group.rotation.set(0, 0, 0);
+          nextSheep.group.scale.setScalar(1.0);
           nextSheep.woolMat.color.setHex(0xe6e0cf);
           nextSheep.group.position.set(RITUAL_CX, 3.6, RITUAL_CZ);
           nextSheep.group.visible = true;
@@ -1278,7 +1285,6 @@ window.initRoom1 = function (ctx) {
         const nextSheep = (activeSheep === sheep1) ? sheep2 : sheep1;
 
         if (p < 0.72) {
-          // Stage 1: Lower new sheep down on the rope
           const lp = p / 0.72;
           nextSheep.group.position.y = 3.6 * (1 - lp);
           rope.position.y = 2.7 + (1 - lp) * 0.8;
@@ -1286,7 +1292,6 @@ window.initRoom1 = function (ctx) {
           boneMat.opacity = Math.max(0, 1 - lp * 1.45);
           if (boneMat.opacity <= 0) skeletonGroup.visible = false;
         } else if (p < 0.86) {
-          // Stage 2: Sheep is on the ground, rope retracts back up
           nextSheep.group.position.y = 0;
           skeletonGroup.visible = false;
           if (!playedRetractSound) {
@@ -1305,7 +1310,6 @@ window.initRoom1 = function (ctx) {
           rope.position.y = 2.7 + rp * 4.2;
           ropeHitbox.position.y = rope.position.y;
         } else {
-          // Stage 3: Skylight seals and bright light shuts off
           nextSheep.group.position.y = 0;
           rope.visible = false;
           ropeHitbox.visible = false;
@@ -1327,7 +1331,6 @@ window.initRoom1 = function (ctx) {
         if (playerInInnerPen) {
           resetCycleToAlive(ropeSnapped, false);
         } else {
-          // Outer-ring player: release ONLY now that the hatch has sealed
           resetCycleToAlive(false, true);
         }
       }
