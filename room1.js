@@ -1,5 +1,5 @@
 // room1.js — Seamless Room 01 module ("The Enclosure")
-// Two-way live 3D RenderTarget portal + false-objective FEED trap + post-sequence shapeshifter dash + full procedural SFX
+// Two-way live 3D RenderTarget portal + false-objective FEED trap + tunnel-linked shadow creature + rich procedural sheep & fly SFX
 window.initRoom1 = function (ctx) {
   const {
     scene,
@@ -43,7 +43,7 @@ window.initRoom1 = function (ctx) {
   let trappedElapsed = 0;
   let cyclePhase = 'alive'; // alive | dying_side | dying_back | swarm | disperse | hazmat
   let radioBeepTimer = 0;
-  let bleatTimer = 4.5;
+  let bleatTimer = 2.2;
   let messageText = '';
   let messageTimer = 0;
 
@@ -56,47 +56,129 @@ window.initRoom1 = function (ctx) {
   let sheepEatTimer = 0;
   const pellets = [];
 
-  // Post-sequence creature dash scare state
-  let hasCompletedCycle = false;
-  let creatureDashTriggered = false;
-  let creatureDashActive = false;
-  let creatureDashElapsed = 0;
-  const CREATURE_DASH_DURATION = 0.72;
+  // Tunnel-linked creature state (STRICTLY ONE-TIME)
+  let creatureArmed = false;      // Armed as soon as the overlords release the player
+  let creatureFinishing = false;  // Final split-second slip through Door 2 on exit
+  let creatureFinishTimer = 0;
+  let creatureDone = false;       // Never shows again once finished
+  let playerTunnelZ = 28.5;
+
+  // Internal fly swarm audio nodes (1 fly -> 2 flies -> full swarm)
+  let flyNodes = null;
 
   // ---------------------------------------------------------------------------
   // Procedural Sound Effects (uses existing audioCtx + mute button)
   // ---------------------------------------------------------------------------
   function playSheepBleat(dying = false) {
     if (!audioCtx || isMuted()) return;
+    if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
     const now = audioCtx.currentTime;
-    const osc = audioCtx.createOscillator();
+
+    const osc1 = audioCtx.createOscillator();
+    const osc2 = audioCtx.createOscillator();
     const lfo = audioCtx.createOscillator();
     const lfoGain = audioCtx.createGain();
     const filter = audioCtx.createBiquadFilter();
     const g = audioCtx.createGain();
 
-    osc.type = 'sawtooth';
-    const baseFreq = dying ? 210 : (290 + Math.random() * 45);
-    osc.frequency.setValueAtTime(baseFreq, now);
-    osc.frequency.exponentialRampToValueAtTime(dying ? 95 : baseFreq * 0.88, now + (dying ? 1.4 : 0.48));
+    osc1.type = 'sawtooth';
+    osc2.type = 'triangle';
+    const baseFreq = dying ? 205 : (310 + Math.random() * 55);
+    osc1.frequency.setValueAtTime(baseFreq, now);
+    osc1.frequency.exponentialRampToValueAtTime(dying ? 90 : baseFreq * 0.86, now + (dying ? 1.5 : 0.55));
+    osc2.frequency.setValueAtTime(baseFreq * 1.98, now);
+    osc2.frequency.exponentialRampToValueAtTime(dying ? 175 : baseFreq * 1.7, now + (dying ? 1.5 : 0.55));
 
-    lfo.frequency.value = dying ? 6.5 : 14;
-    lfoGain.gain.value = dying ? 14 : 22;
+    // Characteristic sheep vibrato
+    lfo.frequency.value = dying ? 6.5 : 15.5;
+    lfoGain.gain.value = dying ? 18 : 28;
     lfo.connect(lfoGain);
-    lfoGain.connect(osc.frequency);
+    lfoGain.connect(osc1.frequency);
+    lfoGain.connect(osc2.frequency);
 
     filter.type = 'bandpass';
-    filter.frequency.value = dying ? 420 : 780;
-    filter.Q.value = 2.2;
+    filter.frequency.value = dying ? 480 : 880;
+    filter.Q.value = 1.9;
 
-    const dur = dying ? 1.45 : 0.52;
+    const dur = dying ? 1.55 : 0.58;
     g.gain.setValueAtTime(0.001, now);
-    g.gain.linearRampToValueAtTime(dying ? 0.09 : 0.045, now + 0.06);
+    g.gain.linearRampToValueAtTime(dying ? 0.16 : 0.14, now + 0.05);
     g.gain.exponentialRampToValueAtTime(0.001, now + dur);
 
-    osc.connect(filter); filter.connect(g); g.connect(audioCtx.destination);
-    osc.start(now); lfo.start(now);
-    osc.stop(now + dur + 0.05); lfo.stop(now + dur + 0.05);
+    osc1.connect(filter);
+    osc2.connect(filter);
+    filter.connect(g);
+    g.connect(audioCtx.destination);
+    osc1.start(now); osc2.start(now); lfo.start(now);
+    osc1.stop(now + dur + 0.06); osc2.stop(now + dur + 0.06); lfo.stop(now + dur + 0.06);
+  }
+
+  function ensureFlyNodes() {
+    if (!audioCtx || flyNodes) return;
+    const master = audioCtx.createGain();
+    master.gain.value = 0;
+    master.connect(audioCtx.destination);
+
+    // Individual buzz oscillators for fly #1 and fly #2
+    const f1 = audioCtx.createOscillator();
+    const f1g = audioCtx.createGain();
+    f1.type = 'sawtooth';
+    f1.frequency.value = 175;
+    f1g.gain.value = 0;
+    f1.connect(f1g); f1g.connect(master);
+    f1.start();
+
+    const f2 = audioCtx.createOscillator();
+    const f2g = audioCtx.createGain();
+    f2.type = 'sawtooth';
+    f2.frequency.value = 212;
+    f2g.gain.value = 0;
+    f2.connect(f2g); f2g.connect(master);
+    f2.start();
+
+    // Swarm noise bed
+    const len = audioCtx.sampleRate * 2;
+    const buf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    const noise = audioCtx.createBufferSource();
+    noise.buffer = buf;
+    noise.loop = true;
+    const bp = audioCtx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 195;
+    bp.Q.value = 4.5;
+    const ng = audioCtx.createGain();
+    ng.gain.value = 0;
+    noise.connect(bp); bp.connect(ng); ng.connect(master);
+    noise.start();
+
+    flyNodes = { master, f1, f1g, f2, f2g, bp, ng };
+  }
+
+  function updateFlyAudio(activeCount, tSec, muted) {
+    if (!audioCtx) return;
+    ensureFlyNodes();
+    if (!flyNodes) return;
+    const now = audioCtx.currentTime;
+    if (muted || activeCount <= 0) {
+      flyNodes.master.gain.setTargetAtTime(0, now, 0.08);
+      return;
+    }
+    flyNodes.master.gain.setTargetAtTime(1.0, now, 0.08);
+
+    // 1 fly: single clear buzzing pitch wandering slightly
+    flyNodes.f1.frequency.setTargetAtTime(168 + Math.sin(tSec * 9.3) * 18, now, 0.04);
+    flyNodes.f1g.gain.setTargetAtTime(activeCount >= 1 ? 0.032 : 0, now, 0.1);
+
+    // 2+ flies: second distinct fly joins in
+    flyNodes.f2.frequency.setTargetAtTime(208 + Math.cos(tSec * 12.1) * 24, now, 0.04);
+    flyNodes.f2g.gain.setTargetAtTime(activeCount >= 2 ? 0.03 : 0, now, 0.1);
+
+    // 4+ flies: swarm bed ramps up with fly count
+    const swarmP = Math.max(0, Math.min(1, (activeCount - 3) / (FLY_COUNT - 3)));
+    flyNodes.bp.frequency.setTargetAtTime(185 + swarmP * 140 + Math.sin(tSec * 6.0) * 15, now, 0.1);
+    flyNodes.ng.gain.setTargetAtTime(Math.pow(swarmP, 1.35) * 0.22, now, 0.15);
   }
 
   function playFeedBeep() {
@@ -140,7 +222,7 @@ window.initRoom1 = function (ctx) {
     filter.frequency.setValueAtTime(350, now);
     filter.frequency.exponentialRampToValueAtTime(2400, now + 0.6);
     const g = audioCtx.createGain();
-    g.gain.setValueAtTime(0.16, now);
+    g.gain.setValueAtTime(0.18, now);
     g.gain.exponentialRampToValueAtTime(0.001, now + 0.65);
     src.connect(filter); filter.connect(g); g.connect(audioCtx.destination);
     src.start(now);
@@ -161,37 +243,18 @@ window.initRoom1 = function (ctx) {
     osc.start(now); osc.stop(now + 3.3);
   }
 
-  function playCreatureDashSfx() {
+  function playCreatureGlimpseSfx() {
     if (!audioCtx || isMuted()) return;
     const now = audioCtx.currentTime;
-    const len = Math.floor(audioCtx.sampleRate * 0.72);
-    const buf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
-    const d = buf.getChannelData(0);
-    for (let i = 0; i < len; i++) {
-      d[i] = (Math.random() * 2 - 1) * Math.sin((i / len) * Math.PI);
-    }
-    const src = audioCtx.createBufferSource(); src.buffer = buf;
-    const bp = audioCtx.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.frequency.setValueAtTime(220, now);
-    bp.frequency.exponentialRampToValueAtTime(1400, now + 0.28);
-    bp.frequency.exponentialRampToValueAtTime(160, now + 0.72);
-    bp.Q.value = 3.2;
-    const g = audioCtx.createGain();
-    g.gain.setValueAtTime(0.28, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.72);
-    src.connect(bp); bp.connect(g); g.connect(audioCtx.destination);
-    src.start(now);
-
     const osc = audioCtx.createOscillator();
-    const og = audioCtx.createGain();
+    const g = audioCtx.createGain();
     osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(92, now);
-    osc.frequency.exponentialRampToValueAtTime(34, now + 0.65);
-    og.gain.setValueAtTime(0.14, now);
-    og.gain.exponentialRampToValueAtTime(0.001, now + 0.68);
-    osc.connect(og); og.connect(audioCtx.destination);
-    osc.start(now); osc.stop(now + 0.7);
+    osc.frequency.setValueAtTime(88, now);
+    osc.frequency.exponentialRampToValueAtTime(32, now + 0.45);
+    g.gain.setValueAtTime(0.18, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
+    osc.connect(g); g.connect(audioCtx.destination);
+    osc.start(now); osc.stop(now + 0.5);
   }
 
   // ---------------------------------------------------------------------------
@@ -217,7 +280,7 @@ window.initRoom1 = function (ctx) {
   }
 
   // ---------------------------------------------------------------------------
-  // Hatch in the First Room Wall (Live 3D Portal into Room 01 — no hole needed!)
+  // Hatch in the First Room Wall (Live 3D Portal into Room 01)
   // ---------------------------------------------------------------------------
   const woodMat = new THREE.MeshStandardMaterial({ map: makeWoodTexture('#594025'), roughness: 0.9 });
   const darkWoodMat = new THREE.MeshStandardMaterial({ map: makeWoodTexture('#332415'), roughness: 0.95 });
@@ -251,25 +314,46 @@ window.initRoom1 = function (ctx) {
   scene.add(tunnelExitPortal);
 
   // ---------------------------------------------------------------------------
-  // Blackened Shapeshifter Creature (dashes left-to-right straight into Door 2)
+  // Tall Hunched Shadow Creature (linked to player's crawl through the tunnel)
   // ---------------------------------------------------------------------------
   const creatureGroup = new THREE.Group();
-  const creatureMat = new THREE.MeshBasicMaterial({ color: 0x050404 });
-  const cTorso = new THREE.Mesh(new THREE.BoxGeometry(0.42, 1.15, 0.28), creatureMat);
-  cTorso.position.y = 1.25;
-  const cHead = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.42, 0.28), creatureMat);
-  cHead.position.set(0.06, 2.02, 0.04);
-  const cArmL = new THREE.Mesh(new THREE.BoxGeometry(0.11, 1.35, 0.11), creatureMat);
-  cArmL.position.set(-0.28, 0.95, 0.12);
-  cArmL.rotation.z = 0.28;
-  const cArmR = new THREE.Mesh(new THREE.BoxGeometry(0.11, 1.42, 0.11), creatureMat);
-  cArmR.position.set(0.32, 0.9, -0.08);
-  cArmR.rotation.z = -0.35;
-  const cLegL = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.92, 0.14), creatureMat);
-  cLegL.position.set(-0.14, 0.46, 0);
-  const cLegR = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.92, 0.14), creatureMat);
-  cLegR.position.set(0.14, 0.46, 0);
-  creatureGroup.add(cTorso, cHead, cArmL, cArmR, cLegL, cLegR);
+  const cMat = new THREE.MeshBasicMaterial({ color: 0x060505 });
+  const cPelvis = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, 0.28, 8), cMat);
+  cPelvis.position.y = 1.02;
+  const cSpine = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 0.95, 8), cMat);
+  cSpine.position.set(0, 1.52, -0.08);
+  cSpine.rotation.x = -0.24; // eerie hunched posture
+  const cNeck = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.07, 0.32, 8), cMat);
+  cNeck.position.set(0, 2.02, -0.22);
+  cNeck.rotation.x = -0.35;
+  const cHead = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 12), cMat);
+  cHead.scale.set(0.85, 1.25, 0.95);
+  cHead.position.set(0, 2.22, -0.3);
+
+  // Faint pale pinprick eyes
+  const eyeMat = new THREE.MeshBasicMaterial({ color: 0xeae5d0 });
+  const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.02, 6, 6), eyeMat);
+  eyeL.position.set(-0.055, 2.24, -0.43);
+  const eyeR = new THREE.Mesh(new THREE.SphereGeometry(0.02, 6, 6), eyeMat);
+  eyeR.position.set(0.055, 2.24, -0.43);
+
+  // Long thin hanging arms
+  const cArmL = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.022, 1.38, 6), cMat);
+  cArmL.position.set(-0.22, 1.28, -0.18);
+  cArmL.rotation.z = 0.14;
+  cArmL.rotation.x = -0.12;
+  const cArmR = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.022, 1.44, 6), cMat);
+  cArmR.position.set(0.22, 1.25, -0.16);
+  cArmR.rotation.z = -0.16;
+  cArmR.rotation.x = -0.1;
+
+  // Long thin legs
+  const cLegL = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.035, 1.05, 6), cMat);
+  cLegL.position.set(-0.11, 0.52, 0);
+  const cLegR = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.035, 1.05, 6), cMat);
+  cLegR.position.set(0.11, 0.52, 0);
+
+  creatureGroup.add(cPelvis, cSpine, cNeck, cHead, eyeL, eyeR, cArmL, cArmR, cLegL, cLegR);
   creatureGroup.visible = false;
   scene.add(creatureGroup);
 
@@ -398,16 +482,14 @@ window.initRoom1 = function (ctx) {
   // False-Objective Sign (curved cleanly around the outer wall)
   // ---------------------------------------------------------------------------
   const signTex = makeSignTexture('KEEP THE SHEEP ALIVE', '— FEED IT —');
-  // Wrap an arc slightly inside ROOM_WALL_R, well above the wooden poles.
   const signRadius = ROOM_WALL_R - 0.08;
-  const signArc = 0.85; // radians (~48 degrees wide)
+  const signArc = 0.85;
   const signGeo = new THREE.CylinderGeometry(
     signRadius, signRadius, 1.05,
     24, 1, true,
     Math.PI - signArc / 2,
     signArc
   );
-  // Flip horizontally so the text reads left-to-right from inside the cylinder
   signGeo.scale(-1, 1, 1);
   const signMesh = new THREE.Mesh(
     signGeo,
@@ -417,37 +499,41 @@ window.initRoom1 = function (ctx) {
   scene.add(signMesh);
 
   // ---------------------------------------------------------------------------
-  // Slim Flat-Screen Food Dispenser (tucked back flush against the inner curve)
+  // Slim Flat-Screen Food Dispenser (locked/dim until trap door is closed)
   // ---------------------------------------------------------------------------
   const dispenserGroup = new THREE.Group();
   const metalMat = new THREE.MeshStandardMaterial({ color: 0x3b3d40, metalness: 0.7, roughness: 0.3 });
-  // Slimmer, flat-screen body
   const dBody = new THREE.Mesh(new THREE.BoxGeometry(0.76, 1.25, 0.16), metalMat);
   dBody.position.y = 1.15;
 
-  // Flat backlit screen bezel at the top
+  const feedScreenMat = new THREE.MeshBasicMaterial({
+    map: makeSignTexture('PRESS', 'FEED', '#1a4220', '#b6ffb8'),
+    color: 0x444444
+  });
   const feedBtnLabel = new THREE.Mesh(
     new THREE.PlaneGeometry(0.62, 0.32),
-    new THREE.MeshBasicMaterial({ map: makeSignTexture('PRESS', 'FEED', '#1a4220', '#b6ffb8') })
+    feedScreenMat
   );
   feedBtnLabel.position.set(0, 1.48, -0.09);
   feedBtnLabel.rotation.y = Math.PI;
 
-  // Recessed flat green button right below the screen
+  const feedBtnMat = new THREE.MeshStandardMaterial({
+    color: 0x2b332c,
+    emissive: 0x000000,
+    roughness: 0.4
+  });
   const feedBtn = new THREE.Mesh(
     new THREE.BoxGeometry(0.42, 0.22, 0.05),
-    new THREE.MeshStandardMaterial({ color: 0x3eb84d, emissive: 0x1a5c22, roughness: 0.25 })
+    feedBtnMat
   );
   feedBtn.position.set(0, 1.12, -0.1);
   feedBtn.userData = { interact: 'feedBtn' };
 
-  // Low-profile chute angled out toward the sheep
   const dChute = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.18, 0.22), metalMat);
   dChute.position.set(0, 0.74, 0.12);
   dChute.rotation.x = 0.55;
 
   dispenserGroup.add(dBody, dChute, feedBtn, feedBtnLabel);
-  // Tucked back slightly further from the poles and angled toward the player
   dispenserGroup.position.set(RITUAL_CX + 1.55, 0, RITUAL_CZ - INNER_FENCE_R + 0.12);
   dispenserGroup.rotation.y = -0.35;
   scene.add(dispenserGroup);
@@ -473,7 +559,7 @@ window.initRoom1 = function (ctx) {
     }
   }
 
-  // Skeleton reveal (transparent enabled so it can fade out cleanly)
+  // Skeleton reveal
   const skeletonGroup = new THREE.Group();
   const boneMat = new THREE.MeshStandardMaterial({
     color: 0xf4f2e8,
@@ -637,6 +723,9 @@ window.initRoom1 = function (ctx) {
       return true;
     },
     handleTransition(camera, isCrouching) {
+      if (camera.position.x > 65) {
+        playerTunnelZ = camera.position.z;
+      }
       if (camera.position.x < 40 && hatchOpen && isCrouching &&
           Math.abs(camera.position.x - HATCH_WORLD_X) < 0.62 && camera.position.z > 21.82) {
         camera.position.x = TUNNEL_ORIGIN_X;
@@ -644,17 +733,15 @@ window.initRoom1 = function (ctx) {
       } else if (camera.position.x > 65 && !trapDoorClosed && camera.position.z < 21.85) {
         camera.position.x = HATCH_WORLD_X;
         camera.position.z = 21.45;
-      }
-      if (camera.position.x > 65) {
-        if (hasCompletedCycle && !creatureDashTriggered && isCrouching && camera.position.z < 26.5) {
-          creatureDashTriggered = true;
-          creatureDashActive = true;
-          creatureDashElapsed = 0;
-          creatureGroup.visible = true;
-          creatureGroup.position.set(15.5, 0, 16.5);
-          playCreatureDashSfx();
+        // Player just popped out into the yellow maze: snap creature into its final 0.25s slip through Door 2!
+        if (creatureArmed && !creatureDone && !creatureFinishing) {
+          creatureFinishing = true;
+          creatureFinishTimer = 0;
+          playCreatureGlimpseSfx();
           if (typeof onCreatureDash === 'function') onCreatureDash();
         }
+      }
+      if (camera.position.x > 65) {
         const dist = Math.hypot(camera.position.x - RITUAL_CX, camera.position.z - RITUAL_CZ);
         if (dist < OUTER_FENCE_R - 0.35 && dist > INNER_FENCE_R) {
           playerInsideRing = true;
@@ -674,12 +761,13 @@ window.initRoom1 = function (ctx) {
         trappedElapsed = 0;
         playedCollapseSound = false;
         playedScatterSound = false;
+        bleatTimer = 1.6;
         sheepLight.intensity = 0.85;
         sheepLight.color.setHex(0xc96f55);
         messageText = 'KEEP THE SHEEP ALIVE.';
         messageTimer = 5.0;
         playSlamTrap();
-      } else if (type === 'feedBtn' && cyclePhase === 'alive') {
+      } else if (type === 'feedBtn' && trapDoorClosed && cyclePhase === 'alive') {
         trappedElapsed = Math.max(0, trappedElapsed - 40);
         sheepEatTimer = 1.2;
         playFeedBeep();
@@ -693,15 +781,56 @@ window.initRoom1 = function (ctx) {
       if (messageTimer > 0) return messageText;
       if (target === 'hatch') return hatchOpen ? 'CLICK/TAP TO CLOSE (C TO CROUCH)' : 'CLICK/TAP TO OPEN HATCH';
       if (target === 'trapDoor' && !trapDoorClosed && cyclePhase === 'alive') return 'CLICK/TAP TO PUSH DOOR PAST';
-      if (target === 'feedBtn' && cyclePhase === 'alive') return 'CLICK/TAP TO FEED SHEEP';
+      if (target === 'feedBtn') {
+        return (trapDoorClosed && cyclePhase === 'alive') ? 'CLICK/TAP TO FEED SHEEP' : 'FEEDER OFFLINE';
+      }
       return '';
     },
-    update(dt, tSec, buzzGain) {
+    update(dt, tSec) {
       if (messageTimer > 0) messageTimer -= dt;
       hatchAngle += (hatchTargetAngle - hatchAngle) * Math.min(1, dt * 7);
       hatchPivot.rotation.y = hatchAngle;
       trapDoorAngle += (trapDoorTargetAngle - trapDoorAngle) * Math.min(1, dt * 9);
       trapDoorPivot.rotation.y = trapDoorAngle;
+
+      // Feeder lights up ONLY when the trap door is closed and sheep is alive
+      const feederActive = trapDoorClosed && cyclePhase === 'alive';
+      if (feederActive) {
+        feedBtnMat.color.setHex(0x3eb84d);
+        feedBtnMat.emissive.setHex(0x1a5c22);
+        feedScreenMat.color.setHex(0xffffff);
+      } else {
+        feedBtnMat.color.setHex(0x2b332c);
+        feedBtnMat.emissive.setHex(0x000000);
+        feedScreenMat.color.setHex(0x444444);
+      }
+
+      // ---------------------------------------------------------------------
+      // Tunnel-linked Shadow Creature (moves forward/backward WITH you!)
+      // ---------------------------------------------------------------------
+      if (creatureArmed && !creatureDone && !creatureFinishing) {
+        creatureGroup.visible = true;
+        // Map player's tunnel z (28.5 = just entered tunnel -> 21.85 = exiting) to [0..1]
+        const p = Math.max(0, Math.min(1, (28.5 - playerTunnelZ) / (28.5 - 21.85)));
+        // Starts standing right in front of the exit portal, glides toward Door 2 (24.0, 10.0)
+        creatureGroup.position.x = 18.8 + p * (23.7 - 18.8);
+        creatureGroup.position.z = 14.5 + p * (10.5 - 14.5);
+        creatureGroup.position.y = Math.abs(Math.sin(p * Math.PI * 6)) * 0.08;
+        // Face direction of movement toward Door 2
+        creatureGroup.rotation.y = -0.68;
+        cSpine.rotation.z = Math.sin(tSec * 7.5) * 0.06;
+        cHead.rotation.z = Math.cos(tSec * 6.0) * 0.08;
+      } else if (creatureFinishing && !creatureDone) {
+        creatureFinishTimer += dt;
+        const fp = Math.min(1, creatureFinishTimer / 0.28);
+        creatureGroup.position.x = 23.7 + fp * 0.45;
+        creatureGroup.position.z = 10.5 - fp * 0.75;
+        if (fp >= 1) {
+          creatureDone = true;
+          creatureFinishing = false;
+          creatureGroup.visible = false;
+        }
+      }
 
       // Update flying feed pellets
       for (let i = pellets.length - 1; i >= 0; i--) {
@@ -734,22 +863,6 @@ window.initRoom1 = function (ctx) {
         healthBarGroup.visible = false;
       }
 
-      // Animate the jerky, unnatural shapeshifter dash across the yellow maze into Door 2 at (24.0, 10.0)
-      if (creatureDashActive) {
-        creatureDashElapsed += dt;
-        const p = Math.min(1, creatureDashElapsed / CREATURE_DASH_DURATION);
-        const jp = Math.floor(p * 11) / 11;
-        creatureGroup.position.x = 15.5 + jp * (24.0 - 15.5);
-        creatureGroup.position.z = 16.5 + jp * (10.2 - 16.5) + Math.sin(jp * Math.PI * 5) * 0.2;
-        creatureGroup.position.y = Math.abs(Math.sin(jp * Math.PI * 6)) * 0.14;
-        cTorso.rotation.z = Math.sin(tSec * 45) * 0.28;
-        cHead.rotation.z = Math.cos(tSec * 52) * 0.42;
-        if (p >= 1) {
-          creatureDashActive = false;
-          creatureGroup.visible = false;
-        }
-      }
-
       if (cyclePhase === 'alive') {
         activeSheep.group.rotation.y = Math.sin(tSec * 0.45) * 0.14;
         if (sheepEatTimer > 0) {
@@ -762,13 +875,16 @@ window.initRoom1 = function (ctx) {
         if (trapDoorClosed) {
           bleatTimer -= dt;
           if (bleatTimer <= 0) {
-            bleatTimer = 7 + Math.random() * 8;
+            bleatTimer = 2.6 + Math.random() * 3.0;
             playSheepBleat(false);
           }
         }
       }
 
-      if (!trapDoorClosed && cyclePhase !== 'hazmat') return;
+      if (!trapDoorClosed && cyclePhase !== 'hazmat') {
+        updateFlyAudio(0, tSec, isMuted());
+        return;
+      }
       trappedElapsed += dt * DECAY_TIME_SCALE;
 
       if (trappedElapsed >= 180 && trappedElapsed < 205) {
@@ -776,6 +892,7 @@ window.initRoom1 = function (ctx) {
           cyclePhase = 'dying_side';
           playSheepBleat(true);
         }
+        updateFlyAudio(0, tSec, isMuted());
         const p = (trappedElapsed - 180) / 25;
         activeSheep.group.rotation.z = p * (Math.PI / 2);
         activeSheep.group.position.y = -p * 0.25;
@@ -787,6 +904,7 @@ window.initRoom1 = function (ctx) {
             playHeavyThud();
           }
         }
+        updateFlyAudio(0, tSec, isMuted());
         const p = (trappedElapsed - 205) / 25;
         activeSheep.group.rotation.z = (Math.PI / 2) + p * (Math.PI / 2);
         activeSheep.group.position.y = -0.25 + p * 1.15;
@@ -795,9 +913,7 @@ window.initRoom1 = function (ctx) {
         const p = (trappedElapsed - 230) / 100;
         const activeCount = Math.min(FLY_COUNT, Math.max(1, Math.floor(Math.pow(p, 2.0) * FLY_COUNT)));
         activeSheep.woolMat.color.lerpColors(new THREE.Color(0xe6e0cf), new THREE.Color(0x090807), Math.min(1, p * 1.25));
-        if (buzzGain && audioCtx && !isMuted()) {
-          buzzGain.gain.setTargetAtTime(Math.min(0.18, 0.015 + Math.pow(p, 1.8) * 0.165), audioCtx.currentTime, 0.15);
-        }
+        updateFlyAudio(activeCount, tSec, isMuted());
         for (let i = 0; i < FLY_COUNT; i++) {
           const f = flies[i];
           f.mesh.visible = i < activeCount;
@@ -821,10 +937,8 @@ window.initRoom1 = function (ctx) {
             playFliesScatter();
           }
         }
+        updateFlyAudio(0, tSec, isMuted());
         const p = (trappedElapsed - 330) / 25;
-        if (buzzGain && audioCtx) {
-          buzzGain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.08);
-        }
         for (let i = 0; i < FLY_COUNT; i++) {
           flies[i].mesh.position.y += dt * (2.5 + (i % 5) * 0.6);
           if (p > 0.7) flies[i].mesh.visible = false;
@@ -832,6 +946,8 @@ window.initRoom1 = function (ctx) {
       } else if (trappedElapsed >= 355 && trappedElapsed < 395) {
         if (cyclePhase !== 'hazmat') {
           cyclePhase = 'hazmat';
+          // Arm the one-time tunnel-linked creature immediately when the door opens!
+          if (!creatureDone) creatureArmed = true;
           trapDoorClosed = false;
           trapDoorTargetAngle = DOOR_OPEN_ANGLE;
           hatchOpen = true;
@@ -878,8 +994,7 @@ window.initRoom1 = function (ctx) {
 
         trappedElapsed = 0;
         cyclePhase = 'alive';
-        bleatTimer = 5.0;
-        hasCompletedCycle = true;
+        bleatTimer = 3.0;
         playCreak(true);
       }
     }
