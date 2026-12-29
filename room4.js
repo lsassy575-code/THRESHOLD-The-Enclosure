@@ -99,6 +99,27 @@ window.initRoom4 = function (ctx) {
     return new THREE.CanvasTexture(c);
   }
 
+  // Reusable sheep builder (matches Room 1 sheep silhouette)
+  function buildMiniSheep(scale = 1.0) {
+    const g = new THREE.Group();
+    const wMat = new THREE.MeshStandardMaterial({ color: 0xe6e0cf, roughness: 0.96 });
+    const sMat = new THREE.MeshStandardMaterial({ color: 0x2a2420, roughness: 0.9 });
+    const b = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.72, 1.35), wMat);
+    b.position.set(0, 0.85, 0);
+    const h = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.42, 0.52), sMat);
+    h.position.set(0, 1.12, -0.78);
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.18, 0.34), wMat);
+    cap.position.set(0, 1.36, -0.7);
+    [[-0.28, -0.42], [0.28, -0.42], [-0.28, 0.42], [0.28, 0.42]].forEach(([lx, lz]) => {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.55, 0.16), sMat);
+      leg.position.set(lx, 0.275, lz);
+      g.add(leg);
+    });
+    g.add(b, h, cap);
+    g.scale.setScalar(scale);
+    return g;
+  }
+
   // ---------------------------------------------------------------------------
   // Room 4 Shell — Sterile Cool-Lit Observation Deck
   // ---------------------------------------------------------------------------
@@ -124,6 +145,12 @@ window.initRoom4 = function (ctx) {
   const hazardMat = new THREE.MeshStandardMaterial({
     color: 0xd4a42a,
     roughness: 0.65
+  });
+  const glassMat = new THREE.MeshBasicMaterial({
+    color: 0x9be9ff,
+    transparent: true,
+    opacity: 0.2,
+    side: THREE.DoubleSide
   });
 
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(ROOM4_W, ROOM4_D), floorMat);
@@ -176,7 +203,6 @@ window.initRoom4 = function (ctx) {
   // ---------------------------------------------------------------------------
   const birdEyeRT = new THREE.WebGLRenderTarget(1024, 1024);
   const birdEyeCam = new THREE.PerspectiveCamera(78, 1.0, 0.1, 20);
-  // Positioned slightly south of center inside Room 1's ceiling for a readable 3/4 view
   birdEyeCam.position.set(R1_CX, 4.25, R1_CZ + 1.85);
   birdEyeCam.up.set(0, 1, 0);
   birdEyeCam.lookAt(R1_CX, 0.75, R1_CZ);
@@ -189,7 +215,6 @@ window.initRoom4 = function (ctx) {
   birdEyeRecess.position.set(ROOM4_CX, 0.02, ROOM4_CZ);
   scene.add(birdEyeRecess);
 
-  // Heavy steel rim & hazard ring framing the observation opening
   const rimOuter = new THREE.Mesh(
     new THREE.TorusGeometry(HATCH_R + 0.1, 0.1, 10, 32),
     steelMat
@@ -205,7 +230,6 @@ window.initRoom4 = function (ctx) {
   hazardRing.position.set(ROOM4_CX, 0.015, ROOM4_CZ);
   scene.add(rimOuter, hazardRing);
 
-  // Low safety railing posts around the bird's-eye pit
   const railPosts = 8;
   const railR = HATCH_R + 0.48;
   for (let i = 0; i < railPosts; i++) {
@@ -219,7 +243,6 @@ window.initRoom4 = function (ctx) {
   topRail.position.set(ROOM4_CX, 0.92, ROOM4_CZ);
   scene.add(topRail);
 
-  // Overhead pulley / winch rig directly above the opening
   const winchBar = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.22, 5.2), steelMat);
   winchBar.position.set(ROOM4_CX, ROOM4_H - 0.18, ROOM4_CZ);
   const winchDrum = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.65, 14), steelMat);
@@ -231,6 +254,123 @@ window.initRoom4 = function (ctx) {
   );
   winchCable.position.set(ROOM4_CX, 1.65, ROOM4_CZ);
   scene.add(winchBar, winchDrum, winchCable);
+
+  // ---------------------------------------------------------------------------
+  // West Wall: Tiny Sheep Specimen Rack (3x3 glass cages)
+  // ---------------------------------------------------------------------------
+  const RACK_X = ROOM4_CX - 4.7;
+  const RACK_Z = ROOM4_CZ - 0.8;
+  const rackGroup = new THREE.Group();
+
+  const rackBack = new THREE.Mesh(new THREE.BoxGeometry(0.16, 2.75, 3.5), steelMat);
+  rackBack.position.set(-0.32, 1.48, 0);
+  rackGroup.add(rackBack);
+
+  const cageSheep = [];
+  for (let row = 0; row < 3; row++) {
+    for (let col = 0; col < 3; col++) {
+      const cy = 0.6 + row * 0.86;
+      const cz = -1.05 + col * 1.05;
+
+      const shelf = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.06, 0.92), steelMat);
+      shelf.position.set(0, cy - 0.22, cz);
+      rackGroup.add(shelf);
+
+      // Glass enclosure box
+      const glassPane = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.64, 0.82), glassMat);
+      glassPane.position.set(0.02, cy + 0.12, cz);
+      rackGroup.add(glassPane);
+
+      // Tiny sheep inside the glass cage
+      const tiny = buildMiniSheep(0.2);
+      tiny.position.set(0.02, cy - 0.19, cz);
+      tiny.rotation.y = Math.PI / 2;
+      rackGroup.add(tiny);
+      cageSheep.push({ mesh: tiny, phase: Math.random() * Math.PI * 2 });
+    }
+  }
+  rackGroup.position.set(RACK_X, 0, RACK_Z);
+  scene.add(rackGroup);
+
+  const rackLabel = new THREE.Mesh(
+    new THREE.PlaneGeometry(2.1, 0.55),
+    new THREE.MeshBasicMaterial({
+      map: makeScreenTexture('STOCK: MINI', '9 / 9 STAGED', 'AUTO-FEED', '#7af0ff')
+    })
+  );
+  rackLabel.rotation.y = Math.PI / 2;
+  rackLabel.position.set(RACK_X - 0.22, 3.18, RACK_Z);
+  scene.add(rackLabel);
+
+  // ---------------------------------------------------------------------------
+  // Southwest Corner: Laser Enlarger Chamber + Robotic Pickup Arm
+  // ---------------------------------------------------------------------------
+  const PAD_X = ROOM4_CX - 3.65;
+  const PAD_Z = ROOM4_CZ + 2.55;
+
+  const enlargerPad = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.05, 0.18, 20), steelMat);
+  enlargerPad.position.set(PAD_X, 0.09, PAD_Z);
+  const padRing = new THREE.Mesh(
+    new THREE.RingGeometry(0.75, 0.9, 24),
+    new THREE.MeshBasicMaterial({ color: 0x35d6ff, side: THREE.DoubleSide })
+  );
+  padRing.rotation.x = -Math.PI / 2;
+  padRing.position.set(PAD_X, 0.19, PAD_Z);
+
+  // Overhead laser emitter turret
+  const laserMount = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.36, 0.32, 12), steelMat);
+  laserMount.position.set(PAD_X, ROOM4_H - 0.24, PAD_Z);
+  const laserBeamMat = new THREE.MeshBasicMaterial({
+    color: 0x52f2ff,
+    transparent: true,
+    opacity: 0.0,
+    side: THREE.DoubleSide
+  });
+  const laserBeam = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.72, ROOM4_H - 0.5, 16, 1, true), laserBeamMat);
+  laserBeam.position.set(PAD_X, (ROOM4_H - 0.5) / 2 + 0.18, PAD_Z);
+  scene.add(enlargerPad, padRing, laserMount, laserBeam);
+
+  // Robotic pickup arm pivoted between the rack and the enlarger pad
+  const armPivot = new THREE.Group();
+  armPivot.position.set(ROOM4_CX - 3.65, 1.95, ROOM4_CZ + 0.85);
+  const armBoom = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 1.8), steelMat);
+  armBoom.position.set(0, 0, -0.85);
+  const armDrop = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.75, 8), steelMat);
+  armDrop.position.set(0, -0.38, -1.7);
+  const armClaw = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.08, 0.32), hazardMat);
+  armClaw.position.set(0, -0.78, -1.7);
+  armPivot.add(armBoom, armDrop, armClaw);
+  scene.add(armPivot);
+
+  // Active sheep moving through pick -> enlarge -> waiting area
+  const activeSpecimen = buildMiniSheep(0.2);
+  activeSpecimen.visible = false;
+  scene.add(activeSpecimen);
+
+  // ---------------------------------------------------------------------------
+  // South Wall: Waiting Area (full-sized sheep queued up to go down)
+  // ---------------------------------------------------------------------------
+  const WAIT_Z = ROOM4_CZ + 4.35;
+  const waitBayFloor = new THREE.Mesh(
+    new THREE.PlaneGeometry(4.4, 1.9),
+    new THREE.MeshBasicMaterial({ color: 0x262c30 })
+  );
+  waitBayFloor.rotation.x = -Math.PI / 2;
+  waitBayFloor.position.set(ROOM4_CX - 1.1, 0.02, WAIT_Z);
+  scene.add(waitBayFloor);
+
+  // Low yellow safety rail marking the waiting area
+  const waitRail = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.08, 0.08), hazardMat);
+  waitRail.position.set(ROOM4_CX - 1.1, 0.72, WAIT_Z - 0.92);
+  scene.add(waitRail);
+
+  const waitingSheep1 = buildMiniSheep(0.72);
+  waitingSheep1.position.set(ROOM4_CX - 0.15, 0, WAIT_Z);
+  waitingSheep1.rotation.y = Math.PI;
+  const waitingSheep2 = buildMiniSheep(0.72);
+  waitingSheep2.position.set(ROOM4_CX - 1.65, 0, WAIT_Z);
+  waitingSheep2.rotation.y = Math.PI;
+  scene.add(waitingSheep1, waitingSheep2);
 
   // ---------------------------------------------------------------------------
   // Overseer Control Console (North wall — visible from Room 1 skylight below)
@@ -290,7 +430,7 @@ window.initRoom4 = function (ctx) {
       activeCameraRef = camera;
       playerInRoom4 = true;
       dropPending = false;
-      camera.position.set(ROOM4_CX, 1.65, ROOM4_CZ + 3.15);
+      camera.position.set(ROOM4_CX + 1.8, 1.65, ROOM4_CZ + 2.8);
       messageText = 'ROOM 04 — OVERSEER FLOOR 01.';
       messageTimer = 4.5;
       playConsoleBeep(660);
@@ -315,6 +455,8 @@ window.initRoom4 = function (ctx) {
       if (distCenter < railR + radius + 0.05) return false;
       // Keep player from walking through the north console desk
       if (z < ROOM4_CZ - 3.3 && Math.abs(x - ROOM4_CX) < 1.95) return false;
+      // Keep player out of the west specimen rack
+      if (x < ROOM4_CX - 3.9 && z > ROOM4_CZ - 2.7 && z < ROOM4_CZ + 1.2) return false;
       return true;
     },
     handleTransition(camera) {
@@ -355,6 +497,64 @@ window.initRoom4 = function (ctx) {
     update(dt, tSec) {
       if (messageTimer > 0) messageTimer -= dt;
       winchDrum.rotation.x = tSec * 0.15;
+
+      // Subtle idle bob for the tiny sheep inside the glass cages
+      for (const s of cageSheep) {
+        s.mesh.rotation.y = Math.PI / 2 + Math.sin(tSec * 1.1 + s.phase) * 0.18;
+      }
+      // Subtle idle sway for the queued full-size sheep
+      waitingSheep1.rotation.y = Math.PI + Math.sin(tSec * 0.6) * 0.1;
+      waitingSheep2.rotation.y = Math.PI + Math.cos(tSec * 0.5) * 0.1;
+
+      // Continuous 10s loop: pick tiny sheep -> swing to pad -> laser enlarge -> slide to waiting bay
+      const cycle = tSec % 10.0;
+      if (cycle < 2.2) {
+        // Swing arm toward glass rack & pick up tiny sheep
+        const p = cycle / 2.2;
+        armPivot.rotation.y = Math.sin(p * Math.PI * 0.5) * 0.55;
+        laserBeamMat.opacity = 0;
+        activeSpecimen.visible = false;
+      } else if (cycle < 4.4) {
+        // Carry tiny sheep over to the enlarger pad
+        const p = (cycle - 2.2) / 2.2;
+        armPivot.rotation.y = 0.55 + p * (Math.PI - 0.55);
+        activeSpecimen.visible = true;
+        activeSpecimen.scale.setScalar(0.2);
+        const a = armPivot.rotation.y;
+        activeSpecimen.position.set(
+          armPivot.position.x - Math.sin(a) * 1.7,
+          0.95 - p * 0.72,
+          armPivot.position.z - Math.cos(a) * 1.7
+        );
+        laserBeamMat.opacity = 0;
+      } else if (cycle < 7.2) {
+        // Laser beam fires and scales sheep from 0.2 -> 0.78 on the pad
+        const p = (cycle - 4.4) / 2.8;
+        armPivot.rotation.y = Math.PI;
+        activeSpecimen.visible = true;
+        activeSpecimen.position.set(PAD_X, 0.19, PAD_Z);
+        activeSpecimen.rotation.y = tSec * 1.2;
+        activeSpecimen.scale.setScalar(0.2 + p * 0.58);
+        laserBeamMat.opacity = 0.35 + Math.sin(tSec * 28) * 0.12;
+      } else if (cycle < 9.2) {
+        // Slide enlarged sheep toward the waiting bay
+        const p = (cycle - 7.2) / 2.0;
+        laserBeamMat.opacity = 0;
+        activeSpecimen.visible = true;
+        activeSpecimen.scale.setScalar(0.78);
+        activeSpecimen.rotation.y = Math.PI;
+        activeSpecimen.position.set(
+          PAD_X + p * (ROOM4_CX - 2.8 - PAD_X),
+          0.19 * (1 - p),
+          PAD_Z + p * (WAIT_Z - PAD_Z)
+        );
+      } else {
+        // Brief pause before next cycle
+        const p = (cycle - 9.2) / 0.8;
+        armPivot.rotation.y = Math.PI * (1 - p);
+        laserBeamMat.opacity = 0;
+        activeSpecimen.visible = false;
+      }
     }
   };
 };
