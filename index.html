@@ -45,15 +45,14 @@
     right: max(12px, env(safe-area-inset-right)); display: flex; gap: 8px; z-index: 30;
   }
   .hud-btn {
-    background: rgba(24, 21, 12, 0.55); border: 1px solid rgba(214, 198, 125, 0.38);
+    background: rgba(24, 21, 12, 0.78); border: 1px solid rgba(214, 198, 125, 0.42);
     color: #e6dfb8; font-family: inherit; font-size: 11px; letter-spacing: 0.12em;
     padding: 7px 11px; border-radius: 4px; cursor: pointer;
-    backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
   }
-  .hud-btn.active { background: rgba(214, 198, 125, 0.25); border-color: rgba(240, 226, 150, 0.85); }
+  .hud-btn.active { background: rgba(214, 198, 125, 0.34); border-color: rgba(240, 226, 150, 0.85); }
   #overlay {
     position: fixed; inset: 0; z-index: 40; display: flex; flex-direction: column;
-    align-items: center; justify-content: center; background: rgba(14, 12, 7, 0.86);
+    align-items: center; justify-content: center; background: rgba(14, 12, 7, 0.88);
     text-align: center; padding: 24px; overflow-y: auto; touch-action: pan-y;
   }
   #overlay h1 {
@@ -82,7 +81,7 @@
   .controls-hint { margin-top: 22px; font-size: 11px; letter-spacing: 0.1em; opacity: 0.6; line-height: 1.9; max-width: 520px; }
   #lobby-board {
     margin-top: 20px; width: min(420px, 90vw); max-height: 180px; overflow-y: auto;
-    background: rgba(12, 11, 7, 0.72); border: 1px solid rgba(214, 198, 125, 0.35);
+    background: rgba(12, 11, 7, 0.78); border: 1px solid rgba(214, 198, 125, 0.35);
     padding: 10px 14px; text-align: left; font-size: 11px; letter-spacing: 0.08em;
     touch-action: pan-y;
   }
@@ -95,23 +94,20 @@
     display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 1fr); gap: 6px;
   }
   .dpad-btn {
-    background: rgba(28, 25, 14, 0.42); border: 1px solid rgba(220, 204, 130, 0.34);
+    background: rgba(28, 25, 14, 0.68); border: 1px solid rgba(220, 204, 130, 0.38);
     border-radius: 10px; display: flex; align-items: center; justify-content: center;
-    color: rgba(240, 228, 170, 0.8); font-size: 18px;
-    backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
-    transition: background 0.08s, transform 0.08s;
+    color: rgba(240, 228, 170, 0.85); font-size: 18px;
   }
-  .dpad-btn.active { background: rgba(220, 204, 130, 0.36); border-color: rgba(245, 232, 165, 0.9); transform: scale(0.95); }
+  .dpad-btn.active { background: rgba(220, 204, 130, 0.48); border-color: rgba(245, 232, 165, 0.95); transform: scale(0.95); }
   .dpad-spacer { pointer-events: none; }
-  #dpad-center { border-radius: 50%; background: rgba(28, 25, 14, 0.25); border: 1px dashed rgba(220, 204, 130, 0.22); }
+  #dpad-center { border-radius: 50%; background: rgba(28, 25, 14, 0.35); border: 1px dashed rgba(220, 204, 130, 0.24); }
   .action-btn {
     position: fixed; right: max(24px, env(safe-area-inset-right)); width: 66px; height: 66px;
-    border-radius: 50%; pointer-events: auto; background: rgba(28, 25, 14, 0.46);
-    border: 1px solid rgba(220, 204, 130, 0.38); color: #ede3a8; font-family: inherit;
+    border-radius: 50%; pointer-events: auto; background: rgba(28, 25, 14, 0.72);
+    border: 1px solid rgba(220, 204, 130, 0.42); color: #ede3a8; font-family: inherit;
     font-size: 10px; letter-spacing: 0.12em; display: flex; align-items: center; justify-content: center;
-    backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
   }
-  .action-btn.active { background: rgba(220, 204, 130, 0.35); border-color: rgba(245, 232, 165, 0.95); }
+  .action-btn.active { background: rgba(220, 204, 130, 0.45); border-color: rgba(245, 232, 165, 0.95); }
   #sprint-btn { bottom: max(36px, env(safe-area-inset-bottom)); }
   #crouch-btn { bottom: max(114px, calc(env(safe-area-inset-bottom) + 78px)); }
   #chalk-btn { bottom: max(192px, calc(env(safe-area-inset-bottom) + 156px)); }
@@ -307,7 +303,7 @@
   const SPRINT_SPEED = 6.2;
   const CROUCH_SPEED = 1.9;
   const CHALK_MAX_DIST = 2.4;
-  const CHALK_MAX_MARKS = 1200;
+  const CHALK_MAX_MARKS = isTouchDevice ? 400 : 1000;
   let isCrouching = false;
   let chalkMode = false;
   let mouseDown = false;
@@ -509,8 +505,12 @@
   }
 
   const canvas = document.getElementById('game-canvas');
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  const renderer = new THREE.WebGLRenderer({
+    canvas,
+    antialias: !isTouchDevice,
+    powerPreference: 'high-performance'
+  });
+  renderer.setPixelRatio(isTouchDevice ? 1 : Math.min(window.devicePixelRatio, 1.5));
   renderer.setSize(window.innerWidth, window.innerHeight);
 
   const scene = new THREE.Scene();
@@ -632,7 +632,7 @@
   }
   const playerAvatar = buildPlayerAvatar();
 
-  scene.add(new THREE.AmbientLight(0xd9c982, 0.52));
+  scene.add(new THREE.AmbientLight(0xd9c982, 0.72));
 
   const mapW = MAP[0].length * TILE_SIZE;
   const mapH = MAP.length * TILE_SIZE;
@@ -657,9 +657,12 @@
         const isFlicker = (x === 3 && z === 5) || (x === 7 && z === 4) || (x === 5 && z === 8);
         const panelMat = new THREE.MeshBasicMaterial({ color: 0xf7f1c6 });
         const panel = new THREE.Mesh(panelGeo, panelMat); panel.rotation.x = Math.PI / 2; panel.position.set(wx, WALL_HEIGHT - 0.02, wz); scene.add(panel);
-        if (x % 2 === 1 && z % 2 === 1) {
-          const light = new THREE.PointLight(0xf3e8a6, 1.35, 13, 1.4); light.position.set(wx, WALL_HEIGHT - 0.35, wz); scene.add(light);
-          lights.push({ light, panelMat, baseIntensity: 1.35, flicker: isFlicker, seed: Math.random() * 100 });
+        // Fewer dynamic point lights = much higher FPS on mobile & PC
+        if ((x === 3 && z === 3) || (x === 7 && z === 3) || (x === 5 && z === 7)) {
+          const light = new THREE.PointLight(0xf3e8a6, 1.8, 22, 1.1);
+          light.position.set(wx, WALL_HEIGHT - 0.35, wz);
+          scene.add(light);
+          lights.push({ light, panelMat, baseIntensity: 1.8, flicker: isFlicker, seed: Math.random() * 100 });
         }
       }
     }
@@ -774,21 +777,26 @@
 
   const raycaster = new THREE.Raycaster();
   const centerVec = new THREE.Vector2(0, 0);
+  const touchRayVec = new THREE.Vector2(0, 0);
   const promptEl = document.getElementById('prompt');
   const crosshair = document.getElementById('crosshair');
 
-  function getAllInteractables() {
-    let list = room1.interactables;
-    if (room2) list = list.concat(room2.interactables);
-    if (room3) list = list.concat(room3.interactables);
-    if (room4 && room4.interactables) list = list.concat(room4.interactables);
-    return list;
-  }
+  // Cache interactables once so we never allocate arrays every frame
+  const allInteractables = [
+    ...(room1.interactables || []),
+    ...(room2 && room2.interactables ? room2.interactables : []),
+    ...(room3 && room3.interactables ? room3.interactables : []),
+    ...(room4 && room4.interactables ? room4.interactables : [])
+  ];
 
   function getTargetInteractable(sx = null, sy = null) {
-    const v = sx !== null ? new THREE.Vector2((sx / window.innerWidth) * 2 - 1, -(sy / window.innerHeight) * 2 + 1) : centerVec;
-    raycaster.setFromCamera(v, camera);
-    const hits = raycaster.intersectObjects(getAllInteractables(), false);
+    if (sx !== null) {
+      touchRayVec.set((sx / window.innerWidth) * 2 - 1, -(sy / window.innerHeight) * 2 + 1);
+      raycaster.setFromCamera(touchRayVec, camera);
+    } else {
+      raycaster.setFromCamera(centerVec, camera);
+    }
+    const hits = raycaster.intersectObjects(allInteractables, false);
     if (hits.length === 0 || hits[0].distance >= 3.4) return null;
     return { type: hits[0].object.userData.interact, source: hits[0].object.userData.room || 'room1' };
   }
@@ -910,8 +918,8 @@
       if (chalkMode) {
         stampChalk(t.clientX, t.clientY);
       } else {
-        yaw -= (t.clientX - lx) * 0.0045;
-        pitch = Math.max(-Math.PI / 2.2, Math.min(Math.PI / 2.2, pitch - (t.clientY - ly) * 0.0045));
+        yaw -= (t.clientX - lx) * 0.0052;
+        pitch = Math.max(-Math.PI / 2.2, Math.min(Math.PI / 2.2, pitch - (t.clientY - ly) * 0.0052));
       }
       lx = t.clientX; ly = t.clientY;
       break;
@@ -928,11 +936,19 @@
   let lastTime = performance.now(), bobTimer = 0, lastStepSin = 0, currentHeight = STAND_HEIGHT;
   let prevAvatarX = camera.position.x, prevAvatarZ = camera.position.z;
   let avatarStride = 0;
+  let frameCount = 0;
+  let lastRayTime = 0;
+  let lastPromptMsg = '';
+  const portalInterval = isTouchDevice ? 3 : 2;
 
   function animate(now) {
     requestAnimationFrame(animate);
-    const dt = Math.min((now - lastTime) / 1000, 0.05); lastTime = now;
+    frameCount++;
+    // Allow up to 0.1s per frame so slow phones don't move in slow-motion
+    const dt = Math.min((now - lastTime) / 1000, 0.1);
+    lastTime = now;
     const tSec = now * 0.001;
+
     for (const l of lights) {
       if (l.flicker) {
         const wave = Math.sin(tSec * 24 + l.seed) * Math.sin(tSec * 7.3 + l.seed);
@@ -966,9 +982,15 @@
       if (!climbingOrFalling && (forward !== 0 || strafe !== 0)) {
         const len = Math.hypot(forward, strafe), nf = forward / len, ns = strafe / len;
         const sinY = Math.sin(yaw), cosY = Math.cos(yaw);
-        const vx = (-sinY * nf + cosY * ns) * speed * dt, vz = (-cosY * nf - sinY * ns) * speed * dt;
-        if (canMoveTo(camera.position.x + vx, camera.position.z)) camera.position.x += vx;
-        if (canMoveTo(camera.position.x, camera.position.z + vz)) camera.position.z += vz;
+        const totalDx = (-sinY * nf + cosY * ns) * speed * dt;
+        const totalDz = (-cosY * nf - sinY * ns) * speed * dt;
+        // Sub-step movement on slow frames so players move full speed without clipping walls
+        const steps = Math.max(1, Math.ceil(Math.hypot(totalDx, totalDz) / 0.25));
+        const sx = totalDx / steps, sz = totalDz / steps;
+        for (let i = 0; i < steps; i++) {
+          if (canMoveTo(camera.position.x + sx, camera.position.z)) camera.position.x += sx;
+          if (canMoveTo(camera.position.x, camera.position.z + sz)) camera.position.z += sz;
+        }
         bobTimer += dt * (isCrouching ? 6 : (sprinting ? 12.5 : 8.5));
         const stepSin = Math.sin(bobTimer);
         if (stepSin < -0.7 && lastStepSin >= -0.7) playFootstep(sprinting);
@@ -979,15 +1001,22 @@
       }
       camera.rotation.y = yaw; camera.rotation.x = pitch;
 
-      const hit = getTargetInteractable();
-      crosshair.classList.toggle('interactive', !!hit);
-      let msg = '';
-      if (hit && hit.source === 'room4' && room4) msg = room4.getPrompt(hit.type);
-      else if (hit && hit.source === 'room3' && room3) msg = room3.getPrompt(hit.type);
-      else if (hit && hit.source === 'room2' && room2) msg = room2.getPrompt(hit.type);
-      else msg = room1.getPrompt(hit ? hit.type : null);
-      if (msg) { promptEl.textContent = msg; promptEl.classList.add('visible'); }
-      else { promptEl.classList.remove('visible'); }
+      // Throttle crosshair raycast to ~12 Hz instead of every frame
+      if (now - lastRayTime > 80) {
+        lastRayTime = now;
+        const hit = getTargetInteractable();
+        crosshair.classList.toggle('interactive', !!hit);
+        let msg = '';
+        if (hit && hit.source === 'room4' && room4) msg = room4.getPrompt(hit.type);
+        else if (hit && hit.source === 'room3' && room3) msg = room3.getPrompt(hit.type);
+        else if (hit && hit.source === 'room2' && room2) msg = room2.getPrompt(hit.type);
+        else msg = room1.getPrompt(hit ? hit.type : null);
+        if (msg !== lastPromptMsg) {
+          lastPromptMsg = msg;
+          if (msg) { promptEl.textContent = msg; promptEl.classList.add('visible'); }
+          else { promptEl.classList.remove('visible'); }
+        }
+      }
     }
 
     // Measure actual displacement so the little dude only steps when you truly move
@@ -1020,13 +1049,15 @@
     playerAvatar.cyclotron.rotation.z = tSec * (isActuallyMoving ? 3.5 : 1.8);
     playerAvatar.warnMat.color.setHex(Math.sin(tSec * 6) > 0 ? 0xffa62b : 0x5c3605);
 
-    // Show yourself inside live portals, then hide before main first-person render
-    playerAvatar.group.visible = isPlaying;
-    room1.renderPortal(renderer);
-    if (room2 && room2.renderPortal) room2.renderPortal(renderer, camera);
-    if (room3 && room3.renderPortal) room3.renderPortal(renderer);
-    if (room4 && room4.renderPortal) room4.renderPortal(renderer);
-    playerAvatar.group.visible = false;
+    // Throttle live portal rendering to boost FPS on both PC and mobile
+    if (frameCount % portalInterval === 0) {
+      playerAvatar.group.visible = isPlaying;
+      room1.renderPortal(renderer);
+      if (room2 && room2.renderPortal) room2.renderPortal(renderer, camera);
+      if (room3 && room3.renderPortal) room3.renderPortal(renderer);
+      if (room4 && room4.renderPortal) room4.renderPortal(renderer);
+      playerAvatar.group.visible = false;
+    }
 
     renderer.render(scene, camera);
   }
