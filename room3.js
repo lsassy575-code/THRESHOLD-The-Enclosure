@@ -1,14 +1,14 @@
 // room3.js — Seamless Room 03 module ("The Doorway Vault")
 // Door 3 mounted flush against the NORTH face of pillar (row 4, col 3 -> x=12, z=16, front face z=14)
-// Contains 12 doors: 11 dead ends, 1 real entrance into a crouch tunnel leading to Room 4.
+// Contains 12 doors: 11 dead ends, 1 real entrance into a crouch tunnel that drops into Room 1's inner ring.
 window.initRoom3 = function (ctx) {
-  const { scene, makeWoodTexture, playCreak, onExitRoom3, onEnterRoom4Tunnel } = ctx;
+  const { scene, makeWoodTexture, playCreak, onExitRoom3, onDropIntoRoom1 } = ctx;
 
   // Main maze placement for Door 3 (north face of pillar MAP[4][3], facing -Z)
   const DOOR3_WORLD_X = 12.0;
   const DOOR3_WORLD_Z = 14.0;
 
-  // Isolated Room 3 coordinates (keep x > 180 so it never collides with Maze / Room 1 / Room 2)
+  // Isolated Room 3 coordinates (keep 180 < x < 250 so it never collides with Maze / Room 1 / Room 2 / Room 4)
   const ROOM3_CX = 200.0;
   const ROOM3_START_Z = 20.0;
   const HALL_W = 7.2;
@@ -16,12 +16,16 @@ window.initRoom3 = function (ctx) {
   const HALL_H = 3.2;
   const HALL_RIGHT_X = ROOM3_CX + HALL_W / 2;
 
-  // Tunnel leading from the single real door into Room 4
+  // Tunnel leading from the single real door -> drops into Room 1's inner sheep pen
   const REAL_DOOR_INDEX = 7; // right side, 2nd slot from front (0..5 left, 6..11 right)
   const TUNNEL_START_X = HALL_RIGHT_X + 0.12;
   const TUNNEL_END_X = 222.0;
   const TUNNEL_H = 1.35;
   const TUNNEL_W = 1.24;
+
+  // Room 1 inner enclosure center (for the live drop-in portal preview at the end of the tunnel)
+  const R1_CX = 80.0;
+  const R1_CZ = 34.0;
 
   let door3Open = false;
   let door3Angle = 0;
@@ -86,7 +90,7 @@ window.initRoom3 = function (ctx) {
   interactables.push(door3Mesh, door3Knob);
 
   // ---------------------------------------------------------------------------
-  // Room 3 Interior — 12 Doors (11 Dead Ends, 1 Tunnel Entrance to Room 4)
+  // Room 3 Interior — 12 Doors (11 Dead Ends, 1 Tunnel Drop into Room 1)
   // ---------------------------------------------------------------------------
   const hFloor = new THREE.Mesh(new THREE.PlaneGeometry(HALL_W, HALL_LEN), hallFloorMat);
   hFloor.rotation.x = -Math.PI / 2;
@@ -214,7 +218,7 @@ window.initRoom3 = function (ctx) {
   }
 
   // ---------------------------------------------------------------------------
-  // Crouch Tunnel from the Single Real Door -> Room 4 + Live Bottom-Half Portal
+  // Crouch Tunnel from the Single Real Door -> Drops into Room 1's Inner Ring
   // ---------------------------------------------------------------------------
   const tunnelLen = TUNNEL_END_X - TUNNEL_START_X;
   const tunnelCenterX = TUNNEL_START_X + tunnelLen / 2;
@@ -234,15 +238,25 @@ window.initRoom3 = function (ctx) {
   tWallS.rotation.y = Math.PI;
   tWallS.position.set(tunnelCenterX, TUNNEL_H / 2, realDoorZ + TUNNEL_W / 2);
 
-  const tBack = new THREE.Mesh(new THREE.PlaneGeometry(TUNNEL_W, TUNNEL_H), brickMat);
-  tBack.rotation.y = -Math.PI / 2;
-  tBack.position.set(TUNNEL_END_X, TUNNEL_H / 2, realDoorZ);
-
-  scene.add(tFloor, tCeil, tWallN, tWallS, tBack);
+  scene.add(tFloor, tCeil, tWallN, tWallS);
 
   const tunnelLight = new THREE.PointLight(0xd9cfa2, 1.35, 18, 1.25);
   tunnelLight.position.set(TUNNEL_START_X + 3.0, TUNNEL_H - 0.18, realDoorZ);
   scene.add(tunnelLight);
+
+  // End-of-tunnel drop portal showing a live view down into Room 1's inner sheep pen
+  const dropEndPortalRT = new THREE.WebGLRenderTarget(512, 512);
+  const dropEndPortalCam = new THREE.PerspectiveCamera(78, TUNNEL_W / TUNNEL_H, 0.1, 25);
+  dropEndPortalCam.position.set(R1_CX, 4.15, R1_CZ + 1.35);
+  dropEndPortalCam.lookAt(R1_CX, 0.85, R1_CZ);
+
+  const tBackDrop = new THREE.Mesh(
+    new THREE.PlaneGeometry(TUNNEL_W, TUNNEL_H),
+    new THREE.MeshBasicMaterial({ map: dropEndPortalRT.texture, color: 0xffffff })
+  );
+  tBackDrop.rotation.y = -Math.PI / 2;
+  tBackDrop.position.set(TUNNEL_END_X, TUNNEL_H / 2, realDoorZ);
+  scene.add(tBackDrop);
 
   // Live portal covering ONLY the bottom half (0 to 1.11) looking straight down the tunnel
   const tunnelPortalRT = new THREE.WebGLRenderTarget(512, 512);
@@ -292,11 +306,17 @@ window.initRoom3 = function (ctx) {
         exitRecess.visible = true;
       }
 
-      // Render bottom-half live tunnel view when the real door is open
+      // Render bottom-half live tunnel view + end-of-tunnel Room 1 drop view when real door is open
       const realDoor = vaultDoors[REAL_DOOR_INDEX];
       if (!realDoor.open && Math.abs(realDoor.angle) < 0.03) {
         tunnelRecess.visible = false;
       } else {
+        tBackDrop.visible = false;
+        renderer.setRenderTarget(dropEndPortalRT);
+        renderer.clear();
+        renderer.render(scene, dropEndPortalCam);
+        tBackDrop.visible = true;
+
         tunnelRecess.visible = false;
         renderer.setRenderTarget(tunnelPortalRT);
         renderer.clear();
@@ -327,6 +347,7 @@ window.initRoom3 = function (ctx) {
       return true;
     },
     handleTransition(camera) {
+      // Enter Room 3 from main maze
       if (camera.position.x < 60 && door3Open &&
           Math.abs(camera.position.x - DOOR3_WORLD_X) < 0.72 &&
           camera.position.z < DOOR3_WORLD_Z + 0.4 && camera.position.z > DOOR3_WORLD_Z - 0.9) {
@@ -337,7 +358,8 @@ window.initRoom3 = function (ctx) {
         return;
       }
 
-      if (camera.position.x > 180 && exitDoorOpen &&
+      // Exit Room 3 back to Sector 00 main maze
+      if (camera.position.x > 180 && camera.position.x < 250 && exitDoorOpen &&
           Math.abs(camera.position.x - ROOM3_CX) < 0.75 &&
           camera.position.z < ROOM3_START_Z + 0.85) {
         camera.position.x = DOOR3_WORLD_X;
@@ -346,12 +368,21 @@ window.initRoom3 = function (ctx) {
         return;
       }
 
-      if (!tunnelEntered && camera.position.x > HALL_RIGHT_X + 0.4 &&
+      // First-time tunnel entry hint
+      if (!tunnelEntered && camera.position.x > HALL_RIGHT_X + 0.4 && camera.position.x < TUNNEL_END_X &&
           Math.abs(camera.position.z - realDoorZ) < 0.75) {
         tunnelEntered = true;
-        messageText = 'CROUCH — TUNNEL LEADS TO ROOM 04.';
-        messageTimer = 3.5;
-        if (typeof onEnterRoom4Tunnel === 'function') onEnterRoom4Tunnel();
+        messageText = 'KEEP CRAWLING...';
+        messageTimer = 2.5;
+      }
+
+      // Reach end of crouch tunnel -> DROP directly into Room 1's inner sheep pen!
+      if (camera.position.x >= TUNNEL_END_X - 1.1 && camera.position.x < 250 &&
+          Math.abs(camera.position.z - realDoorZ) < 0.75) {
+        tunnelEntered = false;
+        if (typeof onDropIntoRoom1 === 'function') {
+          onDropIntoRoom1(camera);
+        }
       }
     },
     triggerInteract(type) {
