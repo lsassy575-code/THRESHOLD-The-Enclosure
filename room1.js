@@ -1,5 +1,5 @@
 // room1.js — Seamless Room 01 module ("The Enclosure")
-// Now with full procedural SFX and endless re-springable trap loop!
+// Live 3D RenderTarget portal + full procedural SFX + endless re-springable trap loop
 window.initRoom1 = function (ctx) {
   const { scene, makeWoodTexture, playCreak, playSlamTrap, playRadioChatter, audioCtx, isMuted } = ctx;
 
@@ -60,7 +60,6 @@ window.initRoom1 = function (ctx) {
     osc.frequency.setValueAtTime(baseFreq, now);
     osc.frequency.exponentialRampToValueAtTime(dying ? 95 : baseFreq * 0.88, now + (dying ? 1.4 : 0.48));
 
-    // Vibrato wobble for the sheep bleat
     lfo.frequency.value = dying ? 6.5 : 14;
     lfoGain.gain.value = dying ? 14 : 22;
     lfo.connect(lfoGain);
@@ -129,14 +128,19 @@ window.initRoom1 = function (ctx) {
   }
 
   // ---------------------------------------------------------------------------
-  // Hatch in the First Room Wall (kept black as requested)
+  // Hatch in the First Room Wall (Live 3D Portal into Room 01 — no hole needed!)
   // ---------------------------------------------------------------------------
   const woodMat = new THREE.MeshStandardMaterial({ map: makeWoodTexture('#594025'), roughness: 0.9 });
   const darkWoodMat = new THREE.MeshStandardMaterial({ map: makeWoodTexture('#332415'), roughness: 0.95 });
 
+  const portalRT = new THREE.WebGLRenderTarget(512, 512);
+  const portalCam = new THREE.PerspectiveCamera(68, 1.0, 0.1, 40);
+  portalCam.position.set(TUNNEL_ORIGIN_X, 0.64, TUNNEL_ORIGIN_Z - 0.1);
+  portalCam.lookAt(TUNNEL_ORIGIN_X, 0.64, RITUAL_CZ);
+
   const hatchRecess = new THREE.Mesh(
     new THREE.PlaneGeometry(1.18, 1.24),
-    new THREE.MeshBasicMaterial({ color: 0x090704 })
+    new THREE.MeshBasicMaterial({ map: portalRT.texture })
   );
   hatchRecess.rotation.y = Math.PI;
   hatchRecess.position.set(HATCH_WORLD_X, 0.62, HATCH_WORLD_Z - 0.02);
@@ -349,6 +353,14 @@ window.initRoom1 = function (ctx) {
 
   return {
     interactables: [hatchDoor, hatchKnob, trapDoorMesh, trapDoorBar],
+    renderPortal(renderer) {
+      if (!hatchOpen) return;
+      hatchRecess.visible = false;
+      renderer.setRenderTarget(portalRT);
+      renderer.render(scene, portalCam);
+      renderer.setRenderTarget(null);
+      hatchRecess.visible = true;
+    },
     isHatchOpenAndCrouchedAtDoor(x, z, isCrouching) {
       return hatchOpen && isCrouching && Math.abs(x - HATCH_WORLD_X) < 0.65 && z > 21.0 && z < 23.0;
     },
@@ -457,7 +469,6 @@ window.initRoom1 = function (ctx) {
         const activeCount = Math.min(FLY_COUNT, Math.max(1, Math.floor(Math.pow(p, 2.0) * FLY_COUNT)));
         activeSheep.woolMat.color.lerpColors(new THREE.Color(0xe6e0cf), new THREE.Color(0x090807), Math.min(1, p * 1.25));
         if (buzzGain && audioCtx && !isMuted()) {
-          // Escalates sharply from a faint buzz to an intense swarm
           buzzGain.gain.setTargetAtTime(Math.min(0.18, 0.015 + Math.pow(p, 1.8) * 0.165), audioCtx.currentTime, 0.15);
         }
         for (let i = 0; i < FLY_COUNT; i++) {
@@ -524,7 +535,6 @@ window.initRoom1 = function (ctx) {
           playRadioChatter();
         }
       } else if (trappedElapsed >= 395 && cyclePhase === 'hazmat') {
-        // FULL RESET — overlords shut top hatch, lights return to dim, trap is ready to re-spring!
         const nextSheep = (activeSheep === sheep1) ? sheep2 : sheep1;
         activeSheep.group.visible = false;
         activeSheep = nextSheep;
