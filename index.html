@@ -54,20 +54,38 @@
   #overlay {
     position: fixed; inset: 0; z-index: 40; display: flex; flex-direction: column;
     align-items: center; justify-content: center; background: rgba(14, 12, 7, 0.86);
-    text-align: center; padding: 24px;
+    text-align: center; padding: 24px; overflow-y: auto; touch-action: pan-y;
   }
   #overlay h1 {
     font-size: clamp(2rem, 6vw, 3.6rem); letter-spacing: 0.32em; margin: 0 0 10px 0;
     font-weight: 400; color: #ede3a8; text-shadow: 0 0 22px rgba(235, 215, 120, 0.3);
   }
-  #overlay .subtitle { font-size: 12px; letter-spacing: 0.24em; opacity: 0.65; margin-bottom: 30px; text-transform: uppercase; }
+  #overlay .subtitle { font-size: 12px; letter-spacing: 0.24em; opacity: 0.65; margin-bottom: 24px; text-transform: uppercase; }
+  #player-tag {
+    -webkit-user-select: text; user-select: text; touch-action: auto;
+    width: 124px; text-align: center; text-transform: uppercase;
+    background: #14120a; border: 1px solid #d6c67d; color: #ede3a8;
+    font-family: inherit; font-size: 18px; letter-spacing: 0.3em;
+    padding: 8px; outline: none;
+  }
+  #player-tag.invalid { border-color: #ff6b5c; color: #ffb3aa; }
+  #tag-error {
+    min-height: 16px; margin-top: 6px; font-size: 10px;
+    letter-spacing: 0.12em; color: #ff6b5c;
+  }
   #enter-btn {
     background: transparent; border: 1px solid #d6c67d; color: #ede3a8;
     font-family: inherit; font-size: 14px; letter-spacing: 0.28em;
     padding: 13px 38px; cursor: pointer; transition: background 0.2s, color 0.2s;
   }
   #enter-btn:hover { background: #d6c67d; color: #12100a; }
-  .controls-hint { margin-top: 28px; font-size: 11px; letter-spacing: 0.1em; opacity: 0.6; line-height: 1.9; max-width: 520px; }
+  .controls-hint { margin-top: 22px; font-size: 11px; letter-spacing: 0.1em; opacity: 0.6; line-height: 1.9; max-width: 520px; }
+  #lobby-board {
+    margin-top: 20px; width: min(420px, 90vw); max-height: 180px; overflow-y: auto;
+    background: rgba(12, 11, 7, 0.72); border: 1px solid rgba(214, 198, 125, 0.35);
+    padding: 10px 14px; text-align: left; font-size: 11px; letter-spacing: 0.08em;
+    touch-action: pan-y;
+  }
   #touch-controls { position: fixed; inset: 0; z-index: 20; pointer-events: none; display: none; }
   #touch-controls.visible { display: block; }
   #look-zone { position: fixed; top: 0; right: 0; width: 56%; height: 100%; pointer-events: auto; }
@@ -132,10 +150,24 @@
 <div id="overlay">
   <h1>THRESHOLD</h1>
   <div class="subtitle">Sector 00 &mdash; Transitional Space</div>
+  <div style="margin-bottom: 16px;">
+    <label for="player-tag" style="display:block; font-size:11px; letter-spacing:0.2em; opacity:0.75; margin-bottom:6px;">
+      3-LETTER TAG (UNIQUE &bull; LOGGED EACH RUN)
+    </label>
+    <input id="player-tag" type="text" maxlength="3" placeholder="SJB" autocomplete="off" spellcheck="false" />
+    <div id="tag-error"></div>
+  </div>
   <button id="enter-btn">ENTER</button>
   <div class="controls-hint">
     PC: WASD to move &bull; Shift to sprint &bull; C to crouch &bull; Click to interact &bull; Hold LMB close to walls/floor for chalk<br />
     Mobile: D-pad (left) &bull; Drag to look (right) &bull; Tap doors &bull; CHALK / CROUCH / RUN toggles
+  </div>
+  <div id="lobby-board">
+    <div style="color:#d6c67d; margin-bottom:6px; display:flex; justify-content:space-between;">
+      <span>LIVE STANDINGS</span>
+      <span id="your-rank-label">LOADING...</span>
+    </div>
+    <div id="lobby-board-rows" style="line-height:1.75; color:#d9f6fa;"></div>
   </div>
 </div>
 
@@ -146,6 +178,121 @@
 <script src="room4.js"></script>
 <script>
 (() => {
+  const SUPABASE_URL = 'https://wozxbzolmzkzrtdfkncr.supabase.co';
+  const SUPABASE_KEY = 'sb_publishable_m1omwxkwmaw3B0bDx0JFIA_ra9I-3CH';
+
+  const BLOCKED_TAGS = new Set([
+    'ASS','FUK','FCK','CNT','SEX','DIK','COK','NIG',
+    'FAG','KYS','BCH','SLG','TIT','CUM','PIS','SHT'
+  ]);
+  const takenTags = new Set();
+  const tagInput = document.getElementById('player-tag');
+  const tagError = document.getElementById('tag-error');
+
+  function getSavedScoreId() {
+    try {
+      const saved = JSON.parse(localStorage.getItem('threshold_last_score') || 'null');
+      return saved && saved.id ? saved.id : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function validateTagInput() {
+    if (!tagInput) return true;
+    const clean = tagInput.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 3);
+    tagInput.value = clean;
+    const savedTag = localStorage.getItem('threshold_player_tag') || '';
+
+    if (clean.length === 0) {
+      tagError.textContent = '';
+      tagInput.classList.remove('invalid');
+      return true;
+    }
+    if (clean.length === 3 && BLOCKED_TAGS.has(clean)) {
+      tagError.textContent = 'TAG NOT ALLOWED — PICK ANOTHER';
+      tagInput.classList.add('invalid');
+      return false;
+    }
+    if (clean.length === 3 && takenTags.has(clean) && clean !== savedTag) {
+      tagError.textContent = `TAG "${clean}" ALREADY TAKEN — PICK ANOTHER`;
+      tagInput.classList.add('invalid');
+      return false;
+    }
+
+    tagError.textContent = '';
+    tagInput.classList.remove('invalid');
+    if (clean.length === 3) localStorage.setItem('threshold_player_tag', clean);
+    return true;
+  }
+
+  if (tagInput) {
+    const savedTag = (localStorage.getItem('threshold_player_tag') || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 3);
+    if (savedTag && !BLOCKED_TAGS.has(savedTag)) tagInput.value = savedTag;
+    tagInput.addEventListener('input', validateTagInput);
+  }
+
+  function getValidPlayerTag() {
+    if (!tagInput) return null;
+    const clean = tagInput.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 3);
+    if (clean.length === 3 && !BLOCKED_TAGS.has(clean) && validateTagInput()) return clean;
+    return null;
+  }
+
+  function formatDur(sec) {
+    if (sec >= 365 * 86400) return `${(sec / (365 * 86400)).toFixed(1)}Y`;
+    const m = Math.floor(sec / 60);
+    const s = Math.floor(sec % 60);
+    return m > 0 ? `${m}M ${String(s).padStart(2, '0')}S` : `${s}S`;
+  }
+
+  async function refreshStartScreenBoard() {
+    const rankEl = document.getElementById('your-rank-label');
+    const rowsEl = document.getElementById('lobby-board-rows');
+    if (!rankEl || !rowsEl) return;
+
+    const myId = getSavedScoreId();
+    try {
+      const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/get_leaderboard`, {
+        method: 'POST',
+        headers: { 'apikey': SUPABASE_KEY, 'Content-Type': 'application/json' },
+        body: '{}'
+      });
+      if (!res.ok) throw new Error('bad status');
+      const rows = await res.json();
+
+      takenTags.clear();
+      rows.forEach((r) => {
+        if (r.tag && r.id !== myId) takenTags.add(r.tag.toUpperCase());
+      });
+      validateTagInput();
+
+      if (rows.length === 0) {
+        rankEl.textContent = '0 RUNS';
+        rowsEl.textContent = 'NO SCORES YET — BE THE FIRST.';
+        return;
+      }
+
+      const myIdx = myId !== null ? rows.findIndex(r => r.id === myId) : -1;
+      rankEl.textContent = myIdx >= 0 ? `YOU: #${myIdx + 1} / ${rows.length}` : `${rows.length} RUNS`;
+
+      rowsEl.innerHTML = rows.slice(0, 10).map((r, i) => {
+        const label = r.tag ? `${r.tag}-${r.id}` : r.subject_code;
+        const isMe = myId !== null && r.id === myId;
+        const color = isMe ? 'color:#ffd166; font-weight:bold;' : '';
+        return `<div style="display:flex; justify-content:space-between; ${color}">
+          <span>#${i + 1} ${label}${isMe ? ' (YOU)' : ''}</span>
+          <span>${formatDur(r.wait_sec)} &bull; ${r.feeds}x</span>
+        </div>`;
+      }).join('');
+    } catch (_) {
+      rankEl.textContent = 'OFFLINE';
+      rowsEl.textContent = 'COULD NOT LOAD LIVE BOARD.';
+    }
+  }
+
+  refreshStartScreenBoard();
+
   const isTouchDevice = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
   let touchEnabled = isTouchDevice;
   let isPlaying = false;
@@ -565,6 +712,7 @@
     get audioCtx() { return audioCtx; },
     isMuted: () => isMuted,
     getRoom1Stats: () => (room1 && room1.getExperimentStats ? room1.getExperimentStats() : null),
+    getPlayerTag: getValidPlayerTag,
     onSetLook: (newYaw, newPitch) => { yaw = newYaw; pitch = newPitch; },
     onExitToLobby: () => { if (room1 && room1.triggerCreatureDash) room1.triggerCreatureDash(); }
   }) : null;
@@ -685,6 +833,7 @@
   }
 
   window.addEventListener('keydown', (e) => {
+    if (document.activeElement === tagInput) return;
     if (e.code === 'KeyW' || e.code === 'ArrowUp') keys.up = true;
     if (e.code === 'KeyS' || e.code === 'ArrowDown') keys.down = true;
     if (e.code === 'KeyA' || e.code === 'ArrowLeft') keys.left = true;
@@ -712,13 +861,17 @@
   function updateTouchUI() { touchControls.classList.toggle('visible', touchEnabled && isPlaying); touchToggle.classList.toggle('active', touchEnabled); }
 
   enterBtn.addEventListener('click', () => {
+    if (!validateTagInput()) {
+      tagInput.focus();
+      return;
+    }
     initAudio(); isPlaying = true; overlay.style.display = 'none'; crosshair.style.display = 'block';
     updateTouchUI(); if (!touchEnabled && canvas.requestPointerLock) canvas.requestPointerLock();
   });
   document.addEventListener('pointerlockchange', () => {
     if (!touchEnabled && document.pointerLockElement !== canvas && isPlaying) {
       isPlaying = false; mouseDown = false; overlay.style.display = 'flex'; crosshair.style.display = 'none';
-      enterBtn.textContent = 'RESUME'; updateTouchUI();
+      enterBtn.textContent = 'RESUME'; updateTouchUI(); refreshStartScreenBoard();
     }
   });
   touchToggle.addEventListener('click', (e) => { e.stopPropagation(); touchEnabled = !touchEnabled; updateTouchUI(); });
