@@ -4,7 +4,8 @@
 // Two-way live 3D portals between Room 4 and the Main Lobby using hollow 3-bar frames,
 // synced door open/close state on both sides, synced winchCable, Experiment Results
 // leaderboard, aimable laser enlarger with dedicated FIRE / ACTIVATE button, smooth
-// reverse shrink (no laser), enlargement hum SFX, and proximity sheep bleating.
+// reverse shrink (no laser), enlargement hum SFX, proximity sheep bleating, and
+// onExitToLobby hook to trigger the shadow creature dash.
 window.initRoom4 = function (ctx) {
   const {
     scene,
@@ -12,7 +13,8 @@ window.initRoom4 = function (ctx) {
     playCreak,
     isMuted,
     getRoom1Stats,
-    onSetLook
+    onSetLook,
+    onExitToLobby
   } = ctx;
 
   function getAudioCtx() {
@@ -795,6 +797,7 @@ window.initRoom4 = function (ctx) {
         camera.position.x = LOBBY_D4_X;
         camera.position.z = LOBBY_D4_Z - 1.35;
         if (typeof onSetLook === 'function') onSetLook(0, 0);
+        if (typeof onExitToLobby === 'function') onExitToLobby();
         return;
       }
 
