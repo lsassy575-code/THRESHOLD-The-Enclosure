@@ -2,8 +2,9 @@
 // Isolated at (270, 34) — matches index.html (x > 250) and room1.js overseerPortalCam.
 // Includes Main Lobby Door 04 at (28.0, 14.0) (north face of pillar MAP[4][7], facing -Z).
 // Two-way live 3D portals between Room 4 and the Main Lobby using hollow 3-bar frames,
-// synced winchCable, Experiment Results leaderboard, aimable laser enlarger with
-// dedicated FIRE / ACTIVATE button, and smooth reverse shrink (no laser).
+// synced door open/close state on both sides, synced winchCable, Experiment Results
+// leaderboard, aimable laser enlarger with dedicated FIRE / ACTIVATE button, and smooth
+// reverse shrink (no laser).
 window.initRoom4 = function (ctx) {
   const {
     scene,
@@ -719,22 +720,28 @@ window.initRoom4 = function (ctx) {
     handleTransition(camera) {
       activeCameraRef = camera;
 
-      // Room 4 -> Main Lobby (step through enlarged East door)
+      // Room 4 -> Main Lobby (step through enlarged East door; leaves lobby side already open)
       if (playerInRoom4 && doorPhase === 'enlarged' && r4DoorOpen &&
           camera.position.x > ROOM4_CX + ROOM4_W / 2 - 0.95 &&
           Math.abs(camera.position.z - ROOM4_CZ) < 0.78) {
         playerInRoom4 = false;
+        lobbyDoorOpen = true;
+        lobbyDoorTargetAngle = Math.PI * 0.68;
+        lobbyDoorAngle = lobbyDoorTargetAngle;
         camera.position.x = LOBBY_D4_X;
         camera.position.z = LOBBY_D4_Z - 1.35;
         if (typeof onSetLook === 'function') onSetLook(0, 0);
         return;
       }
 
-      // Main Lobby Door 04 -> straight back into Room 4 (ONLY while enlarged & open)
+      // Main Lobby Door 04 -> straight back into Room 4 (ONLY while enlarged & open; leaves Room 4 side already open)
       if (camera.position.x < 60 && doorPhase === 'enlarged' && lobbyDoorOpen &&
           Math.abs(camera.position.x - LOBBY_D4_X) < 0.72 &&
           camera.position.z < LOBBY_D4_Z + 0.4 && camera.position.z > LOBBY_D4_Z - 0.95) {
         playerInRoom4 = true;
+        r4DoorOpen = true;
+        r4DoorTargetAngle = -Math.PI * 0.68;
+        r4DoorAngle = r4DoorTargetAngle;
         camera.position.x = ROOM4_CX + 4.2;
         camera.position.z = ROOM4_CZ;
         if (typeof onSetLook === 'function') onSetLook(Math.PI / 2, 0);
@@ -783,33 +790,28 @@ window.initRoom4 = function (ctx) {
         viewPage = (viewPage + 1) % 3;
         refreshLeaderboardScreen();
         playConsoleBeep(580);
-      } else if (type === 'room4ExitDoor') {
+      } else if (type === 'room4ExitDoor' || type === 'lobbyDoor4') {
         if (doorPhase !== 'enlarged') {
           playCreak(true);
           playConsoleBeep(260);
-          messageText = doorPhase === 'locked'
-            ? 'DOOR 04 TOO SMALL — WAIT FOR ROPE TO RETRACT.'
-            : 'TOO SMALL! AIM ENLARGER & PRESS [FIRE / ACTIVATE].';
+          messageText = type === 'lobbyDoor4'
+            ? 'TOO SMALL TO ENTER — ENLARGE FROM ROOM 04.'
+            : (doorPhase === 'locked'
+              ? 'DOOR 04 TOO SMALL — WAIT FOR ROPE TO RETRACT.'
+              : 'TOO SMALL! AIM ENLARGER & PRESS [FIRE / ACTIVATE].');
           messageTimer = 3.2;
           return;
         }
-        r4DoorOpen = !r4DoorOpen;
-        r4DoorTargetAngle = r4DoorOpen ? -Math.PI * 0.68 : 0;
-        playCreak(!r4DoorOpen);
-        if (r4DoorOpen) {
+        const nextOpen = !(r4DoorOpen || lobbyDoorOpen);
+        r4DoorOpen = nextOpen;
+        lobbyDoorOpen = nextOpen;
+        r4DoorTargetAngle = nextOpen ? -Math.PI * 0.68 : 0;
+        lobbyDoorTargetAngle = nextOpen ? Math.PI * 0.68 : 0;
+        playCreak(!nextOpen);
+        if (nextOpen && type === 'room4ExitDoor') {
           messageText = 'STEP BACK INTO THE MAIN LOBBY BEFORE IT SHRINKS!';
           messageTimer = 3.2;
         }
-      } else if (type === 'lobbyDoor4') {
-        if (doorPhase !== 'enlarged') {
-          playCreak(true);
-          messageText = 'TOO SMALL TO ENTER — ENLARGE FROM ROOM 04.';
-          messageTimer = 3.0;
-          return;
-        }
-        lobbyDoorOpen = !lobbyDoorOpen;
-        lobbyDoorTargetAngle = lobbyDoorOpen ? Math.PI * 0.68 : 0;
-        playCreak(!lobbyDoorOpen);
       }
     },
     getPrompt(target) {
