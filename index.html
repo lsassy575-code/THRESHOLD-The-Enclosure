@@ -142,6 +142,7 @@
 <script src="https://unpkg.com/three@0.160.0/build/three.min.js"></script>
 <script src="room1.js"></script>
 <script src="room2.js"></script>
+<script src="room3.js"></script>
 <script>
 (() => {
   const isTouchDevice = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
@@ -446,12 +447,21 @@
     playChalkScrape();
   }
 
-  // Initialize Room 2 (if loaded) before Room 1 so Room 1 can trigger creature footprints
+  // Initialize Room 2 before Room 1 so Room 1 can trigger creature footprints
   const room2 = window.initRoom2 ? window.initRoom2({
     scene,
     makeWoodTexture,
     playCreak,
     playSlamTrap,
+    get audioCtx() { return audioCtx; },
+    isMuted: () => isMuted
+  }) : null;
+
+  // Initialize Room 3 (12 doors, 1 real entrance -> crouch tunnel -> Room 4)
+  const room3 = window.initRoom3 ? window.initRoom3({
+    scene,
+    makeWoodTexture,
+    playCreak,
     get audioCtx() { return audioCtx; },
     isMuted: () => isMuted
   }) : null;
@@ -471,12 +481,14 @@
   function isWallAtMaze(x, z) {
     if (room1.isHatchOpenAndCrouchedAtDoor(x, z, isCrouching)) return false;
     if (room2 && room2.isDoorOpenAt && room2.isDoorOpenAt(x, z)) return false;
+    if (room3 && room3.isDoorOpenAt && room3.isDoorOpenAt(x, z)) return false;
     const gx = Math.round(x / TILE_SIZE), gz = Math.round(z / TILE_SIZE);
     if (gz < 0 || gz >= MAP.length || gx < 0 || gx >= MAP[0].length) return true;
     return MAP[gz][gx] === 1;
   }
 
   function canMoveTo(x, z) {
+    if (room3 && x > 180) return room3.checkRoomCollision(x, z, PLAYER_RADIUS, isCrouching);
     if (room2 && x > 120) return room2.checkRoomCollision(x, z, PLAYER_RADIUS, isCrouching);
     if (x > 65) return room1.checkRoomCollision(x, z, PLAYER_RADIUS, isCrouching);
     return !isWallAtMaze(x - PLAYER_RADIUS, z - PLAYER_RADIUS) &&
@@ -491,7 +503,10 @@
   const crosshair = document.getElementById('crosshair');
 
   function getAllInteractables() {
-    return room2 ? room1.interactables.concat(room2.interactables) : room1.interactables;
+    let list = room1.interactables;
+    if (room2) list = list.concat(room2.interactables);
+    if (room3) list = list.concat(room3.interactables);
+    return list;
   }
 
   function getTargetInteractable(sx = null, sy = null) {
@@ -502,16 +517,18 @@
     return { type: hits[0].object.userData.interact, source: hits[0].object.userData.room || 'room1' };
   }
 
+  function triggerRoomInteract(hit) {
+    if (hit.source === 'room3' && room3) room3.triggerInteract(hit.type);
+    else if (hit.source === 'room2' && room2) room2.triggerInteract(hit.type);
+    else room1.triggerInteract(hit.type);
+  }
+
   window.addEventListener('mousedown', (e) => {
     if (e.button !== 0 || !isPlaying || touchEnabled || document.pointerLockElement !== canvas) return;
     mouseDown = true;
     const hit = getTargetInteractable();
-    if (hit) {
-      if (hit.source === 'room2' && room2) room2.triggerInteract(hit.type);
-      else room1.triggerInteract(hit.type);
-    } else {
-      stampChalk();
-    }
+    if (hit) triggerRoomInteract(hit);
+    else stampChalk();
   });
   window.addEventListener('mouseup', () => { mouseDown = false; });
 
@@ -523,10 +540,7 @@
       return;
     }
     const hit = getTargetInteractable(touch.clientX, touch.clientY);
-    if (hit) {
-      if (hit.source === 'room2' && room2) room2.triggerInteract(hit.type);
-      else room1.triggerInteract(hit.type);
-    }
+    if (hit) triggerRoomInteract(hit);
   }, { passive: true });
 
   const keys = { up: false, down: false, left: false, right: false, sprint: false };
@@ -645,17 +659,21 @@
 
     room1.update(dt, tSec, buzzGain);
     if (room2 && room2.update) room2.update(dt, tSec);
+    if (room3 && room3.update) room3.update(dt, tSec);
 
     if (isPlaying) {
       room1.handleTransition(camera, isCrouching);
       if (room2 && room2.handleTransition) room2.handleTransition(camera, isCrouching);
+      if (room3 && room3.handleTransition) room3.handleTransition(camera, isCrouching);
 
       const forward = (keys.up || touchMove.up ? 1 : 0) - (keys.down || touchMove.down ? 1 : 0);
       const strafe = (keys.right || touchMove.right ? 1 : 0) - (keys.left || touchMove.left ? 1 : 0);
       const sprinting = !isCrouching && (keys.sprint || touchSprint);
       const speed = isCrouching ? CROUCH_SPEED : (sprinting ? SPRINT_SPEED : WALK_SPEED);
-      const inTunnel = camera.position.x > 65 && camera.position.x < 120 && camera.position.z < 28.9;
-      currentHeight += ((inTunnel ? CROUCH_HEIGHT : (isCrouching ? CROUCH_HEIGHT : STAND_HEIGHT)) - currentHeight) * Math.min(1, dt * 10);
+      const inRoom1Tunnel = camera.position.x > 65 && camera.position.x < 120 && camera.position.z < 28.9;
+      const inRoom3Tunnel = !!(room3 && room3.isInTunnel && room3.isInTunnel(camera.position.x, camera.position.z));
+      const forceCrouch = inRoom1Tunnel || inRoom3Tunnel;
+      currentHeight += ((forceCrouch ? CROUCH_HEIGHT : (isCrouching ? CROUCH_HEIGHT : STAND_HEIGHT)) - currentHeight) * Math.min(1, dt * 10);
 
       if (forward !== 0 || strafe !== 0) {
         const len = Math.hypot(forward, strafe), nf = forward / len, ns = strafe / len;
@@ -676,12 +694,15 @@
       const hit = getTargetInteractable();
       crosshair.classList.toggle('interactive', !!hit);
       let msg = '';
-      if (hit && hit.source === 'room2' && room2) msg = room2.getPrompt(hit.type);
+      if (hit && hit.source === 'room3' && room3) msg = room3.getPrompt(hit.type);
+      else if (hit && hit.source === 'room2' && room2) msg = room2.getPrompt(hit.type);
       else msg = room1.getPrompt(hit ? hit.type : null);
       if (msg) { promptEl.textContent = msg; promptEl.classList.add('visible'); }
       else { promptEl.classList.remove('visible'); }
     }
     room1.renderPortal(renderer);
+    if (room2 && room2.renderPortal) room2.renderPortal(renderer);
+    if (room3 && room3.renderPortal) room3.renderPortal(renderer);
     renderer.render(scene, camera);
   }
   updateTouchUI();
