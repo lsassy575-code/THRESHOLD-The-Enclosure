@@ -377,7 +377,7 @@
   camera.rotation.x = pitch;
 
   // ---------------------------------------------------------------------------
-  // Player Avatar ("Sector 00 Containment Specialist" — visible inside portals)
+  // Player Avatar ("Sector 00 Containment Specialist" — rigged for movement)
   // ---------------------------------------------------------------------------
   function buildPlayerAvatar() {
     const g = new THREE.Group();
@@ -390,17 +390,27 @@
     const coreMat = new THREE.MeshBasicMaterial({ color: 0x35d6ff });
     const warnMat = new THREE.MeshBasicMaterial({ color: 0xffa62b });
 
-    // Legs & heavy boots
+    // Left leg pivot (hip)
+    const legLPivot = new THREE.Group();
+    legLPivot.position.set(-0.13, 0.78, 0);
     const legL = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.72, 0.2), suitMat);
-    legL.position.set(-0.13, 0.42, 0);
-    const legR = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.72, 0.2), suitMat);
-    legR.position.set(0.13, 0.42, 0);
+    legL.position.set(0, -0.36, 0);
     const bootL = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.16, 0.28), darkMat);
-    bootL.position.set(-0.13, 0.08, -0.03);
-    const bootR = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.16, 0.28), darkMat);
-    bootR.position.set(0.13, 0.08, -0.03);
+    bootL.position.set(0, -0.7, -0.03);
+    legLPivot.add(legL, bootL);
 
-    // Torso, utility belt & diagonal chest harness
+    // Right leg pivot (hip)
+    const legRPivot = new THREE.Group();
+    legRPivot.position.set(0.13, 0.78, 0);
+    const legR = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.72, 0.2), suitMat);
+    legR.position.set(0, -0.36, 0);
+    const bootR = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.16, 0.28), darkMat);
+    bootR.position.set(0, -0.7, -0.03);
+    legRPivot.add(legR, bootR);
+
+    // Upper body (bobs with steps)
+    const upperBody = new THREE.Group();
+
     const torso = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.62, 0.28), suitMat);
     torso.position.set(0, 1.06, 0);
     const belt = new THREE.Mesh(new THREE.BoxGeometry(0.51, 0.09, 0.31), darkMat);
@@ -411,25 +421,32 @@
     strap.position.set(0, 1.07, 0);
     strap.rotation.z = 0.42;
 
-    // Shoulder pads & gloved arms
     const shL = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.14, 0.26), darkMat);
     shL.position.set(-0.31, 1.32, 0);
     const shR = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.14, 0.26), darkMat);
     shR.position.set(0.31, 1.32, 0);
-    const armL = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.54, 0.16), suitMat);
-    armL.position.set(-0.33, 1.02, 0);
-    const armR = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.5, 0.16), suitMat);
-    armR.position.set(0.33, 1.04, -0.06);
-    armR.rotation.x = 0.38;
 
-    // Retro Containment Wand in right hand
+    // Left arm pivot
+    const armLPivot = new THREE.Group();
+    armLPivot.position.set(-0.33, 1.29, 0);
+    const armL = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.54, 0.16), suitMat);
+    armL.position.set(0, -0.27, 0);
+    armLPivot.add(armL);
+
+    // Right arm pivot + Containment Wand
+    const armRPivot = new THREE.Group();
+    armRPivot.position.set(0.33, 1.29, 0);
+    const armR = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.5, 0.16), suitMat);
+    armR.position.set(0, -0.25, -0.06);
+    armR.rotation.x = 0.38;
     const wand = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.032, 0.56, 8), packMat);
     wand.rotation.x = Math.PI / 2 - 0.12;
-    wand.position.set(0.34, 0.96, -0.34);
+    wand.position.set(0.01, -0.33, -0.34);
     const wandTip = new THREE.Mesh(new THREE.SphereGeometry(0.038, 10, 10), coreMat);
-    wandTip.position.set(0.34, 1.0, -0.62);
+    wandTip.position.set(0.01, -0.29, -0.62);
+    armRPivot.add(armR, wand, wandTip);
 
-    // Helmet & glowing cyan visor
+    // Helmet & visor
     const head = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.34, 0.34), darkMat);
     head.position.set(0, 1.56, 0);
     const visor = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.12, 0.05), visorMat);
@@ -437,7 +454,7 @@
     const helmRidge = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.36), brassMat);
     helmRidge.position.set(0, 1.74, 0);
 
-    // Ghostbuster-style Proton / Threshold Pack on the back (+Z)
+    // Proton / Threshold Pack on back (+Z)
     const packBody = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.56, 0.22), packMat);
     packBody.position.set(0, 1.12, 0.24);
     const cyclotron = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.026, 8, 18), coreMat);
@@ -449,18 +466,28 @@
     const led2 = new THREE.Mesh(new THREE.SphereGeometry(0.022, 8, 8), coreMat);
     led2.position.set(0.11, 1.24, 0.36);
 
-    g.add(
-      legL, legR, bootL, bootR,
+    upperBody.add(
       torso, belt, buckle, strap,
-      shL, shR, armL, armR,
-      wand, wandTip,
+      shL, shR, armLPivot, armRPivot,
       head, visor, helmRidge,
       packBody, cyclotron, canister, led1, led2
     );
 
-    g.visible = false; // hidden from first-person camera; turned on for portals
+    g.add(legLPivot, legRPivot, upperBody);
+    g.visible = false;
     scene.add(g);
-    return { group: g, coreMat, warnMat, cyclotron };
+
+    return {
+      group: g,
+      upperBody,
+      legLPivot,
+      legRPivot,
+      armLPivot,
+      armRPivot,
+      coreMat,
+      warnMat,
+      cyclotron
+    };
   }
   const playerAvatar = buildPlayerAvatar();
 
@@ -732,6 +759,9 @@
   window.addEventListener('resize', () => { camera.aspect = window.innerWidth / window.innerHeight; camera.updateProjectionMatrix(); renderer.setSize(window.innerWidth, window.innerHeight); });
 
   let lastTime = performance.now(), bobTimer = 0, lastStepSin = 0, currentHeight = STAND_HEIGHT;
+  let prevAvatarX = camera.position.x, prevAvatarZ = camera.position.z;
+  let avatarStride = 0;
+
   function animate(now) {
     requestAnimationFrame(animate);
     const dt = Math.min((now - lastTime) / 1000, 0.05); lastTime = now;
@@ -789,18 +819,40 @@
       else { promptEl.classList.remove('visible'); }
     }
 
-    // Sync avatar to player position, facing, crouch height, and subtle pulse
+    // Measure actual displacement so the little dude only steps when you truly move
+    const movedDist = Math.hypot(camera.position.x - prevAvatarX, camera.position.z - prevAvatarZ);
+    prevAvatarX = camera.position.x;
+    prevAvatarZ = camera.position.z;
+    const isActuallyMoving = isPlaying && movedDist > 0.002;
+    const actualSpeed = dt > 0 ? movedDist / dt : 0;
+
+    if (isActuallyMoving) {
+      avatarStride += movedDist * 3.1;
+    }
+
+    const swingAmp = isActuallyMoving ? Math.min(0.7, actualSpeed * 0.12) : 0;
+    const targetLegL = Math.sin(avatarStride) * swingAmp;
+    const targetLegR = -Math.sin(avatarStride) * swingAmp;
+
     playerAvatar.group.position.set(camera.position.x, 0, camera.position.z);
     playerAvatar.group.rotation.y = yaw;
     const heightScale = Math.max(0.55, currentHeight / STAND_HEIGHT);
     playerAvatar.group.scale.set(1, heightScale, 1);
-    playerAvatar.cyclotron.rotation.z = tSec * 1.8;
+
+    const smooth = Math.min(1, dt * 14);
+    playerAvatar.legLPivot.rotation.x += (targetLegL - playerAvatar.legLPivot.rotation.x) * smooth;
+    playerAvatar.legRPivot.rotation.x += (targetLegR - playerAvatar.legRPivot.rotation.x) * smooth;
+    playerAvatar.armLPivot.rotation.x += (targetLegR * 0.85 - playerAvatar.armLPivot.rotation.x) * smooth;
+    playerAvatar.armRPivot.rotation.x += (targetLegL * 0.35 - playerAvatar.armRPivot.rotation.x) * smooth;
+    playerAvatar.upperBody.position.y = isActuallyMoving ? Math.abs(Math.sin(avatarStride)) * 0.045 : 0;
+
+    playerAvatar.cyclotron.rotation.z = tSec * (isActuallyMoving ? 3.5 : 1.8);
     playerAvatar.warnMat.color.setHex(Math.sin(tSec * 6) > 0 ? 0xffa62b : 0x5c3605);
 
     // Show yourself inside live portals, then hide before main first-person render
     playerAvatar.group.visible = isPlaying;
     room1.renderPortal(renderer);
-    if (room2 && room2.renderPortal) room2.renderPortal(renderer);
+    if (room2 && room2.renderPortal) room2.renderPortal(renderer, camera);
     if (room3 && room3.renderPortal) room3.renderPortal(renderer);
     playerAvatar.group.visible = false;
 
