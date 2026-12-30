@@ -273,31 +273,65 @@ window.initRoom3 = function (ctx) {
     });
   }
 
-  function playDoorFliesBurst() {
+  function playDoorFliesBurst(duration = 3.2) {
     const audioCtx = ctx.audioCtx;
     if (!audioCtx || (ctx.isMuted && ctx.isMuted())) return;
     if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
     const now = audioCtx.currentTime;
-    const len = Math.floor(audioCtx.sampleRate * 1.35);
+
+    // Master envelope: quick burst in, slow fade out as flies scatter
+    const master = audioCtx.createGain();
+    master.gain.setValueAtTime(0.001, now);
+    master.gain.linearRampToValueAtTime(1.0, now + 0.14);
+    master.gain.exponentialRampToValueAtTime(0.001, now + duration);
+    master.connect(audioCtx.destination);
+
+    // 1. Swarm buzz oscillators (detuned sawtooth pair)
+    const osc1 = audioCtx.createOscillator();
+    const osc2 = audioCtx.createOscillator();
+    const oscFilter = audioCtx.createBiquadFilter();
+    const oscGain = audioCtx.createGain();
+
+    osc1.type = 'sawtooth';
+    osc2.type = 'sawtooth';
+    osc1.frequency.setValueAtTime(182, now);
+    osc2.frequency.setValueAtTime(218, now);
+    osc1.frequency.linearRampToValueAtTime(148, now + duration);
+    osc2.frequency.linearRampToValueAtTime(184, now + duration);
+
+    oscFilter.type = 'bandpass';
+    oscFilter.frequency.setValueAtTime(240, now);
+    oscFilter.frequency.exponentialRampToValueAtTime(190, now + duration);
+    oscFilter.Q.value = 3.2;
+
+    oscGain.gain.setValueAtTime(0.16, now);
+
+    osc1.connect(oscFilter);
+    osc2.connect(oscFilter);
+    oscFilter.connect(oscGain);
+    oscGain.connect(master);
+    osc1.start(now); osc2.start(now);
+    osc1.stop(now + duration + 0.05); osc2.stop(now + duration + 0.05);
+
+    // 2. Wing-flutter noise layer that fades out with the buzz
+    const len = Math.floor(audioCtx.sampleRate * duration);
     const buf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
     const d = buf.getChannelData(0);
     for (let i = 0; i < len; i++) {
-      d[i] = (Math.random() * 2 - 1) * Math.sin((i / len) * Math.PI);
+      d[i] = Math.random() * 2 - 1;
     }
-    const src = audioCtx.createBufferSource();
-    src.buffer = buf;
+    const noise = audioCtx.createBufferSource();
+    noise.buffer = buf;
     const bp = audioCtx.createBiquadFilter();
     bp.type = 'bandpass';
-    bp.frequency.setValueAtTime(240, now);
-    bp.frequency.exponentialRampToValueAtTime(920, now + 0.45);
-    bp.frequency.exponentialRampToValueAtTime(200, now + 1.35);
-    bp.Q.value = 3.0;
-    const g = audioCtx.createGain();
-    g.gain.setValueAtTime(0.001, now);
-    g.gain.linearRampToValueAtTime(0.28, now + 0.22);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 1.35);
-    src.connect(bp); bp.connect(g); g.connect(audioCtx.destination);
-    src.start(now);
+    bp.frequency.setValueAtTime(280, now);
+    bp.frequency.exponentialRampToValueAtTime(640, now + 0.4);
+    bp.frequency.exponentialRampToValueAtTime(180, now + duration);
+    bp.Q.value = 3.8;
+    const ng = audioCtx.createGain();
+    ng.gain.setValueAtTime(0.24, now);
+    noise.connect(bp); bp.connect(ng); ng.connect(master);
+    noise.start(now);
   }
 
   function triggerDoorFliesBurst() {
@@ -414,8 +448,10 @@ window.initRoom3 = function (ctx) {
       const inTunnelZ = Math.abs(z - realDoorZ) <= TUNNEL_W / 2 - radius - 0.04;
 
       if (x >= HALL_RIGHT_X - radius - 0.1 && x <= TUNNEL_END_X - radius - 0.1) {
-        if (!realDoor.open) return false;
-        return inTunnelZ;
+        if (!inTunnelZ) return false;
+        // Only block the thin doorway plane when closed so players inside the tunnel never freeze
+        if (!realDoor.open && x >= HALL_RIGHT_X - radius - 0.06 && x <= HALL_RIGHT_X + 0.06) return false;
+        return true;
       }
 
       if (Math.abs(x - ROOM3_CX) > HALL_W / 2 - radius - 0.1) return false;
@@ -429,8 +465,9 @@ window.initRoom3 = function (ctx) {
           camera.position.z < DOOR3_WORLD_Z + 0.4 && camera.position.z > DOOR3_WORLD_Z - 0.9) {
         camera.position.x = ROOM3_CX;
         camera.position.z = ROOM3_START_Z + 1.2;
-        exitDoorOpen = false;
-        exitDoorTargetAngle = 0;
+        exitDoorOpen = true;
+        exitDoorTargetAngle = -Math.PI * 0.68;
+        exitDoorAngle = exitDoorTargetAngle;
         return;
       }
 
