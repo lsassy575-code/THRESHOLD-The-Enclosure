@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-<title>THRESHOLD</title>
+<title>SHEEPESTIMONY</title>
 <style>
   *, *::before, *::after {
     box-sizing: border-box;
@@ -67,12 +67,6 @@
   }
   #enter-btn:hover { background: #d6c67d; color: #12100a; }
   .controls-hint { margin-top: 22px; font-size: 11px; letter-spacing: 0.1em; opacity: 0.6; line-height: 1.9; max-width: 520px; }
-  #lobby-board {
-    margin-top: 20px; width: min(420px, 90vw); max-height: 180px; overflow-y: auto;
-    background: rgba(12, 11, 7, 0.78); border: 1px solid rgba(214, 198, 125, 0.35);
-    padding: 10px 14px; text-align: left; font-size: 11px; letter-spacing: 0.08em;
-    touch-action: pan-y;
-  }
   #touch-controls { position: fixed; inset: 0; z-index: 20; pointer-events: none; display: none; }
   #touch-controls.visible { display: block; }
   #look-zone { position: fixed; top: 0; right: 0; width: 56%; height: 100%; pointer-events: auto; }
@@ -132,19 +126,12 @@
 </div>
 
 <div id="overlay">
-  <h1>THRESHOLD</h1>
+  <h1>SHEEPESTIMONY</h1>
   <div class="subtitle">Sector 00 &mdash; Transitional Space</div>
   <button id="enter-btn">ENTER</button>
   <div class="controls-hint">
     PC: WASD to move &bull; Shift to sprint &bull; C to crouch &bull; Click to interact &bull; Hold LMB close to walls/floor for chalk<br />
     Mobile: D-pad (left) &bull; Drag to look (right) &bull; Tap doors &bull; CHALK / CROUCH / RUN toggles
-  </div>
-  <div id="lobby-board">
-    <div style="color:#d6c67d; margin-bottom:6px; display:flex; justify-content:space-between;">
-      <span>LIVE STANDINGS</span>
-      <span id="your-rank-label">LOADING...</span>
-    </div>
-    <div id="lobby-board-rows" style="line-height:1.75; color:#d9f6fa;"></div>
   </div>
 </div>
 
@@ -155,66 +142,6 @@
 <script src="room4.js"></script>
 <script>
 (() => {
-  const SUPABASE_URL = 'https://wozxbzolmzkzrtdfkncr.supabase.co';
-  const SUPABASE_KEY = 'sb_publishable_m1omwxkwmaw3B0bDx0JFIA_ra9I-3CH';
-
-  function getSavedScoreId() {
-    try {
-      const saved = JSON.parse(localStorage.getItem('threshold_profile') || 'null');
-      return saved && saved.id ? saved.id : null;
-    } catch (_) {
-      return null;
-    }
-  }
-
-  function formatDur(sec) {
-    if (sec >= 365 * 86400) return `${(sec / (365 * 86400)).toFixed(1)}Y`;
-    const m = Math.floor(sec / 60);
-    const s = Math.floor(sec % 60);
-    return m > 0 ? `${m}M ${String(s).padStart(2, '0')}S` : `${s}S`;
-  }
-
-  async function refreshStartScreenBoard() {
-    const rankEl = document.getElementById('your-rank-label');
-    const rowsEl = document.getElementById('lobby-board-rows');
-    if (!rankEl || !rowsEl) return;
-
-    const myId = getSavedScoreId();
-    try {
-      const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/get_leaderboard`, {
-        method: 'POST',
-        headers: { 'apikey': SUPABASE_KEY, 'Content-Type': 'application/json' },
-        body: '{}'
-      });
-      if (!res.ok) throw new Error('bad status');
-      const rows = await res.json();
-
-      if (rows.length === 0) {
-        rankEl.textContent = '0 RUNS';
-        rowsEl.textContent = 'NO SCORES YET — BE THE FIRST.';
-        return;
-      }
-
-      const myIdx = myId !== null ? rows.findIndex(r => r.id === myId) : -1;
-      rankEl.textContent = myIdx >= 0 ? `YOU: #${myIdx + 1} / ${rows.length}` : `${rows.length} RUNS`;
-
-      rowsEl.innerHTML = rows.slice(0, 10).map((r, i) => {
-        const label = r.tag ? r.tag : r.subject_code;
-        const isMe = myId !== null && r.id === myId;
-        const color = isMe ? 'color:#ffd166; font-weight:bold;' : '';
-        return `<div style="display:flex; justify-content:space-between; ${color}">
-          <span>#${i + 1} ${label}${isMe ? ' (YOU)' : ''}</span>
-          <span>${formatDur(r.wait_sec)} &bull; ${r.feeds}x</span>
-        </div>`;
-      }).join('');
-    } catch (_) {
-      rankEl.textContent = 'OFFLINE';
-      rowsEl.textContent = 'COULD NOT LOAD LIVE BOARD.';
-    }
-  }
-
-  refreshStartScreenBoard();
-
   const isTouchDevice = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
   let touchEnabled = isTouchDevice;
   let isPlaying = false;
@@ -799,7 +726,7 @@
   document.addEventListener('pointerlockchange', () => {
     if (!touchEnabled && document.pointerLockElement !== canvas && isPlaying) {
       isPlaying = false; mouseDown = false; overlay.style.display = 'flex'; crosshair.style.display = 'none';
-      enterBtn.textContent = 'RESUME'; updateTouchUI(); refreshStartScreenBoard();
+      enterBtn.textContent = 'RESUME'; updateTouchUI();
     }
   });
   touchToggle.addEventListener('click', (e) => { e.stopPropagation(); touchEnabled = !touchEnabled; updateTouchUI(); });
