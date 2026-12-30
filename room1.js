@@ -711,9 +711,14 @@ window.initRoom1 = function (ctx) {
   dChute.position.set(0, 0.74, 0.12);
   dChute.rotation.x = 0.55;
 
-  dispenserGroup.add(dBody, dChute, feedBtnInner, feedBtnLabelInner);
-  dispenserGroup.position.set(RITUAL_CX + 1.55, 0, RITUAL_CZ - INNER_FENCE_R + 0.12);
-  dispenserGroup.rotation.y = -0.35;
+  const FEEDER_ANG = Math.atan2(1.55, -2.48);
+  const FEEDER_R = INNER_FENCE_R - 0.26; // sits flush against inside edge of the posts
+  const FEEDER_ROT_Y = Math.atan2(-Math.sin(FEEDER_ANG), -Math.cos(FEEDER_ANG));
+  const FEEDER_X = RITUAL_CX + Math.sin(FEEDER_ANG) * FEEDER_R;
+  const FEEDER_Z = RITUAL_CZ + Math.cos(FEEDER_ANG) * FEEDER_R;
+
+  dispenserGroup.position.set(FEEDER_X, 0, FEEDER_Z);
+  dispenserGroup.rotation.y = FEEDER_ROT_Y;
   scene.add(dispenserGroup);
 
   const pelletGeo = new THREE.BoxGeometry(0.08, 0.08, 0.08);
@@ -722,9 +727,9 @@ window.initRoom1 = function (ctx) {
     for (let i = 0; i < 6; i++) {
       const m = new THREE.Mesh(pelletGeo, pelletMat);
       m.position.set(
-        RITUAL_CX + 1.5 + (Math.random() - 0.5) * 0.14,
+        RITUAL_CX + Math.sin(FEEDER_ANG) * (FEEDER_R - 0.3) + (Math.random() - 0.5) * 0.14,
         0.78,
-        RITUAL_CZ - INNER_FENCE_R + 0.45
+        RITUAL_CZ + Math.cos(FEEDER_ANG) * (FEEDER_R - 0.3)
       );
       scene.add(m);
       pellets.push({
@@ -841,8 +846,12 @@ window.initRoom1 = function (ctx) {
 
   feederSkeleton.add(hPelvis, hSpine, hSkull, hArmL, hArmR, hLegL, hLegR);
   // Placed right against the side/front base of the feed station
-  feederSkeleton.position.set(RITUAL_CX + 1.48, 0, RITUAL_CZ - INNER_FENCE_R + 0.34);
-  feederSkeleton.rotation.y = -0.35;
+  feederSkeleton.position.set(
+    RITUAL_CX + Math.sin(FEEDER_ANG) * (FEEDER_R - 0.22),
+    0,
+    RITUAL_CZ + Math.cos(FEEDER_ANG) * (FEEDER_R - 0.22)
+  );
+  feederSkeleton.rotation.y = FEEDER_ROT_Y;
   scene.add(feederSkeleton);
 
   // Flies swarm
