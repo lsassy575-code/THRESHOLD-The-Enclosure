@@ -60,18 +60,6 @@
     font-weight: 400; color: #ede3a8; text-shadow: 0 0 22px rgba(235, 215, 120, 0.3);
   }
   #overlay .subtitle { font-size: 12px; letter-spacing: 0.24em; opacity: 0.65; margin-bottom: 24px; text-transform: uppercase; }
-  #player-tag {
-    -webkit-user-select: text; user-select: text; touch-action: auto;
-    width: 124px; text-align: center; text-transform: uppercase;
-    background: #14120a; border: 1px solid #d6c67d; color: #ede3a8;
-    font-family: inherit; font-size: 18px; letter-spacing: 0.3em;
-    padding: 8px; outline: none;
-  }
-  #player-tag.invalid { border-color: #ff6b5c; color: #ffb3aa; }
-  #tag-error {
-    min-height: 16px; margin-top: 6px; font-size: 10px;
-    letter-spacing: 0.12em; color: #ff6b5c;
-  }
   #enter-btn {
     background: transparent; border: 1px solid #d6c67d; color: #ede3a8;
     font-family: inherit; font-size: 14px; letter-spacing: 0.28em;
@@ -146,13 +134,6 @@
 <div id="overlay">
   <h1>THRESHOLD</h1>
   <div class="subtitle">Sector 00 &mdash; Transitional Space</div>
-  <div style="margin-bottom: 16px;">
-    <label for="player-tag" style="display:block; font-size:11px; letter-spacing:0.2em; opacity:0.75; margin-bottom:6px;">
-      3-LETTER TAG (UNIQUE PROFILE &bull; BEST RUN)
-    </label>
-    <input id="player-tag" type="text" maxlength="3" placeholder="SJB" autocomplete="off" spellcheck="false" />
-    <div id="tag-error"></div>
-  </div>
   <button id="enter-btn">ENTER</button>
   <div class="controls-hint">
     PC: WASD to move &bull; Shift to sprint &bull; C to crouch &bull; Click to interact &bull; Hold LMB close to walls/floor for chalk<br />
@@ -177,62 +158,13 @@
   const SUPABASE_URL = 'https://wozxbzolmzkzrtdfkncr.supabase.co';
   const SUPABASE_KEY = 'sb_publishable_m1omwxkwmaw3B0bDx0JFIA_ra9I-3CH';
 
-  const BLOCKED_TAGS = new Set([
-    'ASS','FUK','FCK','CNT','SEX','DIK','COK','NIG',
-    'FAG','KYS','BCH','SLG','TIT','CUM','PIS','SHT'
-  ]);
-  const takenTags = new Set();
-  const tagInput = document.getElementById('player-tag');
-  const tagError = document.getElementById('tag-error');
-
   function getSavedScoreId() {
     try {
-      const saved = JSON.parse(localStorage.getItem('threshold_profile') || 'null');
+      const saved = JSON.parse(localStorage.getItem('threshold_last_score') || 'null');
       return saved && saved.id ? saved.id : null;
     } catch (_) {
       return null;
     }
-  }
-
-  function validateTagInput() {
-    if (!tagInput) return true;
-    const clean = tagInput.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 3);
-    tagInput.value = clean;
-    const savedTag = localStorage.getItem('threshold_player_tag') || '';
-
-    if (clean.length === 0) {
-      tagError.textContent = '';
-      tagInput.classList.remove('invalid');
-      return true;
-    }
-    if (clean.length === 3 && BLOCKED_TAGS.has(clean)) {
-      tagError.textContent = 'TAG NOT ALLOWED — PICK ANOTHER';
-      tagInput.classList.add('invalid');
-      return false;
-    }
-    if (clean.length === 3 && takenTags.has(clean) && clean !== savedTag) {
-      tagError.textContent = `TAG "${clean}" ALREADY TAKEN — PICK ANOTHER`;
-      tagInput.classList.add('invalid');
-      return false;
-    }
-
-    tagError.textContent = '';
-    tagInput.classList.remove('invalid');
-    if (clean.length === 3) localStorage.setItem('threshold_player_tag', clean);
-    return true;
-  }
-
-  if (tagInput) {
-    const savedTag = (localStorage.getItem('threshold_player_tag') || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 3);
-    if (savedTag && !BLOCKED_TAGS.has(savedTag)) tagInput.value = savedTag;
-    tagInput.addEventListener('input', validateTagInput);
-  }
-
-  function getValidPlayerTag() {
-    if (!tagInput) return null;
-    const clean = tagInput.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 3);
-    if (clean.length === 3 && !BLOCKED_TAGS.has(clean) && validateTagInput()) return clean;
-    return null;
   }
 
   function formatDur(sec) {
@@ -257,12 +189,6 @@
       if (!res.ok) throw new Error('bad status');
       const rows = await res.json();
 
-      takenTags.clear();
-      rows.forEach((r) => {
-        if (r.tag && r.id !== myId) takenTags.add(r.tag.toUpperCase());
-      });
-      validateTagInput();
-
       if (rows.length === 0) {
         rankEl.textContent = '0 RUNS';
         rowsEl.textContent = 'NO SCORES YET — BE THE FIRST.';
@@ -273,7 +199,7 @@
       rankEl.textContent = myIdx >= 0 ? `YOU: #${myIdx + 1} / ${rows.length}` : `${rows.length} RUNS`;
 
       rowsEl.innerHTML = rows.slice(0, 10).map((r, i) => {
-        const label = r.tag ? r.tag : r.subject_code;
+        const label = r.tag ? `${r.tag}-${r.id}` : r.subject_code;
         const isMe = myId !== null && r.id === myId;
         const color = isMe ? 'color:#ffd166; font-weight:bold;' : '';
         return `<div style="display:flex; justify-content:space-between; ${color}">
@@ -715,7 +641,6 @@
     get audioCtx() { return audioCtx; },
     isMuted: () => isMuted,
     getRoom1Stats: () => (room1 && room1.getExperimentStats ? room1.getExperimentStats() : null),
-    getPlayerTag: getValidPlayerTag,
     onSetLook: (newYaw, newPitch) => { yaw = newYaw; pitch = newPitch; },
     onExitToLobby: () => { if (room1 && room1.triggerCreatureDash) room1.triggerCreatureDash(); }
   }) : null;
@@ -841,7 +766,6 @@
   }
 
   window.addEventListener('keydown', (e) => {
-    if (document.activeElement === tagInput) return;
     if (e.code === 'KeyW' || e.code === 'ArrowUp') keys.up = true;
     if (e.code === 'KeyS' || e.code === 'ArrowDown') keys.down = true;
     if (e.code === 'KeyA' || e.code === 'ArrowLeft') keys.left = true;
@@ -869,10 +793,6 @@
   function updateTouchUI() { touchControls.classList.toggle('visible', touchEnabled && isPlaying); touchToggle.classList.toggle('active', touchEnabled); }
 
   enterBtn.addEventListener('click', () => {
-    if (!validateTagInput()) {
-      tagInput.focus();
-      return;
-    }
     initAudio(); isPlaying = true; overlay.style.display = 'none'; crosshair.style.display = 'block';
     updateTouchUI(); if (!touchEnabled && canvas.requestPointerLock) canvas.requestPointerLock();
   });
