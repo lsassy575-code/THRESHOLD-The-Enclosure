@@ -711,6 +711,8 @@ window.initRoom1 = function (ctx) {
   dChute.position.set(0, 0.74, 0.12);
   dChute.rotation.x = 0.55;
 
+  dispenserGroup.add(dBody, dChute, feedBtnInner, feedBtnLabelInner);
+
   const FEEDER_ANG = Math.atan2(1.55, -2.48);
   const FEEDER_R = INNER_FENCE_R - 0.26; // sits flush against inside edge of the posts
   const FEEDER_ROT_Y = Math.atan2(-Math.sin(FEEDER_ANG), -Math.cos(FEEDER_ANG));
