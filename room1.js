@@ -1,5 +1,5 @@
 // room1.js — Seamless Room 01 module ("The Enclosure")
-// Two-way live 3D RenderTarget portal + double-sided FEED trap + tunnel drop-in ceiling portal
+// Two-way live 3D RenderTarget portal + inner-pen-only FEED button + tunnel drop-in ceiling portal
 // + live Overseer Floor (Room 4) skylight portal + auto-snap climbable rope escape + tunnel-linked shadow creature
 // + ordered Overseer release sequence + temporary-enlargement sheep shrink after 5 feeds + stats for Room 4
 // + buried human skulls & leaning skeleton by the feed station
@@ -680,7 +680,7 @@ window.initRoom1 = function (ctx) {
   scene.add(signMesh);
 
   // ---------------------------------------------------------------------------
-  // Double-Sided Flat-Screen Food Dispenser (clickable from OUTER ring & INNER pen)
+  // Single-Sided Flat-Screen Food Dispenser (clickable from INNER pen only)
   // ---------------------------------------------------------------------------
   const dispenserGroup = new THREE.Group();
   const metalMat = new THREE.MeshStandardMaterial({ color: 0x3b3d40, metalness: 0.7, roughness: 0.3 });
@@ -693,19 +693,11 @@ window.initRoom1 = function (ctx) {
     color: 0x444444
   });
 
-  // Outer-ring side (-Z)
-  const feedBtnLabelOuter = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.32), feedScreenMat);
-  feedBtnLabelOuter.position.set(0, 1.48, -0.09);
-  feedBtnLabelOuter.rotation.y = Math.PI;
-
   const feedBtnMat = new THREE.MeshStandardMaterial({
     color: 0x2b332c,
     emissive: 0x000000,
     roughness: 0.4
   });
-  const feedBtnOuter = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.22, 0.05), feedBtnMat);
-  feedBtnOuter.position.set(0, 1.12, -0.1);
-  feedBtnOuter.userData = { interact: 'feedBtn' };
 
   // Inner-pen side (+Z, facing the sheep & trapped player)
   const feedBtnLabelInner = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.32), feedScreenMat);
@@ -719,7 +711,7 @@ window.initRoom1 = function (ctx) {
   dChute.position.set(0, 0.74, 0.12);
   dChute.rotation.x = 0.55;
 
-  dispenserGroup.add(dBody, dChute, feedBtnOuter, feedBtnLabelOuter, feedBtnInner, feedBtnLabelInner);
+  dispenserGroup.add(dBody, dChute, feedBtnInner, feedBtnLabelInner);
   dispenserGroup.position.set(RITUAL_CX + 1.55, 0, RITUAL_CZ - INNER_FENCE_R + 0.12);
   dispenserGroup.rotation.y = -0.35;
   scene.add(dispenserGroup);
@@ -1015,7 +1007,7 @@ window.initRoom1 = function (ctx) {
   }
 
   return {
-    interactables: [hatchDoor, hatchKnob, trapDoorMesh, trapDoorBar, feedBtnOuter, feedBtnInner, rope, ropeHitbox],
+    interactables: [hatchDoor, hatchKnob, trapDoorMesh, trapDoorBar, feedBtnInner, rope, ropeHitbox],
     getExperimentStats() {
       return {
         feedCount,
@@ -1190,7 +1182,7 @@ window.initRoom1 = function (ctx) {
         messageText = 'KEEP THE SHEEP ALIVE.';
         messageTimer = 5.0;
         playSlamTrap();
-      } else if (type === 'feedBtn' && trapDoorClosed && cyclePhase === 'alive') {
+      } else if (type === 'feedBtn' && playerInInnerPen && trapDoorClosed && cyclePhase === 'alive') {
         feedCount++;
         trappedElapsed = Math.max(0, trappedElapsed - 5);
         sheepEatTimer = 1.2;
@@ -1204,7 +1196,7 @@ window.initRoom1 = function (ctx) {
           messageText = 'ENLARGEMENT WEARING OFF... THE SHEEP IS SHRINKING!';
           messageTimer = 4.2;
         } else {
-          messageText = playerInInnerPen ? 'FEEDING DOES NOTHING...' : 'SHEEP FED (+HEALTH)';
+          messageText = 'SHEEP FED (+HEALTH)';
           messageTimer = 1.8;
         }
       } else if (type === 'climbRope' && cyclePhase === 'hazmat' && playerInInnerPen && !isClimbingRope && !ropeSnapped && rope.visible) {
@@ -1224,7 +1216,7 @@ window.initRoom1 = function (ctx) {
       if (target === 'hatch') return hatchOpen ? 'CLICK/TAP TO CLOSE (C TO CROUCH)' : 'CLICK/TAP TO OPEN HATCH';
       if (target === 'trapDoor' && !trapDoorClosed && cyclePhase === 'alive') return 'CLICK/TAP TO PUSH DOOR PAST';
       if (target === 'feedBtn') {
-        return (trapDoorClosed && cyclePhase === 'alive') ? 'CLICK/TAP TO FEED SHEEP' : 'FEEDER OFFLINE';
+        return (playerInInnerPen && trapDoorClosed && cyclePhase === 'alive') ? 'CLICK/TAP TO FEED SHEEP' : 'FEEDER OFFLINE';
       }
       return '';
     },
@@ -1269,7 +1261,7 @@ window.initRoom1 = function (ctx) {
         activeCameraRef.position.y = climbY;
       }
 
-      const feederActive = trapDoorClosed && cyclePhase === 'alive';
+      const feederActive = playerInInnerPen && trapDoorClosed && cyclePhase === 'alive';
       if (feederActive) {
         feedBtnMat.color.setHex(0x3eb84d);
         feedBtnMat.emissive.setHex(0x1a5c22);
