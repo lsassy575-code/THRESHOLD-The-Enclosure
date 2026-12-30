@@ -3,8 +3,8 @@
 // Includes Main Lobby Door 04 at (28.0, 14.0) (north face of pillar MAP[4][7], facing -Z).
 // Two-way live 3D portals between Room 4 and the Main Lobby using hollow 3-bar frames,
 // synced door open/close state on both sides, synced winchCable, LIVE Supabase
-// profile-based Experiment Results leaderboard (one row per 3-letter tag, personal best only),
-// aimable laser enlarger with centered FIRE / ACTIVATE button, smooth reverse shrink,
+// Experiment Results leaderboard (with 2-minute 3-letter arcade tag window),
+// aimable laser enlarger with dedicated FIRE / ACTIVATE button, smooth reverse shrink,
 // enlargement hum SFX, proximity sheep bleating, and onExitToLobby hook.
 window.initRoom4 = function (ctx) {
   const {
@@ -13,7 +13,6 @@ window.initRoom4 = function (ctx) {
     playCreak,
     isMuted,
     getRoom1Stats,
-    getPlayerTag,
     onSetLook,
     onExitToLobby
   } = ctx;
@@ -23,7 +22,7 @@ window.initRoom4 = function (ctx) {
   }
 
   // ---------------------------------------------------------------------------
-  // Live Supabase Backend (one profile row per 3-letter tag, personal best only)
+  // Live Supabase Backend (locked down to RPC functions only)
   // ---------------------------------------------------------------------------
   const SUPABASE_URL = 'https://wozxbzolmzkzrtdfkncr.supabase.co';
   const SUPABASE_KEY = 'sb_publishable_m1omwxkwmaw3B0bDx0JFIA_ra9I-3CH';
@@ -32,15 +31,27 @@ window.initRoom4 = function (ctx) {
     'Content-Type': 'application/json'
   };
 
-  let myProfile = null;
-  try {
-    myProfile = JSON.parse(localStorage.getItem('threshold_profile') || 'null');
-  } catch (_) {}
-  let myScoreId = myProfile && myProfile.id ? myProfile.id : null;
+  let myScoreId = null;
+  let myEditToken = null;
+  let myScoreCreatedAt = 0;
   let lastLoggedRunKey = null;
   let isSubmittingScore = false;
   let liveStatusNote = '';
   let isFetchingBoard = false;
+
+  // Restore last submitted score receipt so returning players still see "YOU" highlighted
+  try {
+    const saved = JSON.parse(localStorage.getItem('threshold_last_score') || 'null');
+    if (saved && saved.id) {
+      myScoreId = saved.id;
+      myEditToken = saved.edit_token || null;
+      myScoreCreatedAt = saved.created_at ? Date.parse(saved.created_at) : 0;
+    }
+  } catch (_) {}
+
+  function canEditTag() {
+    return !!(myScoreId && myEditToken && Date.now() < myScoreCreatedAt + 2 * 60 * 1000);
+  }
 
   async function submitLiveScore(feeds, waitSec, shrank) {
     const cleanFeeds = Math.max(0, Math.round(feeds));
@@ -49,22 +60,14 @@ window.initRoom4 = function (ctx) {
 
     if (isSubmittingScore || runKey === lastLoggedRunKey) return;
     isSubmittingScore = true;
-    liveStatusNote = 'SAVING PROFILE...';
+    liveStatusNote = 'SAVING TO DATABASE...';
     refreshLeaderboardScreen();
 
-    const presetTag = typeof getPlayerTag === 'function' ? getPlayerTag() : null;
-    const savedTag = myProfile && myProfile.tag ? myProfile.tag : '';
-    const token = (myProfile && myProfile.edit_token && (!presetTag || presetTag === savedTag))
-      ? myProfile.edit_token
-      : '';
-
     try {
-      const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/submit_profile_score`, {
+      const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/submit_score`, {
         method: 'POST',
         headers: SB_HEADERS,
         body: JSON.stringify({
-          p_tag: presetTag || savedTag || '',
-          p_token: token,
           p_feeds: cleanFeeds,
           p_wait_sec: cleanWait,
           p_shrank: !!shrank
@@ -75,29 +78,16 @@ window.initRoom4 = function (ctx) {
         refreshLeaderboardScreen();
         return;
       }
-      const data = await res.json();
-      if (!data.ok) {
-        liveStatusNote = data.error === 'TAG_TAKEN'
-          ? 'TAG TAKEN — CHANGE ON START SCREEN'
-          : 'INVALID TAG';
-        refreshLeaderboardScreen();
-        return;
-      }
-
+      const saved = await res.json();
       lastLoggedRunKey = runKey;
-      myScoreId = data.id;
-      myProfile = { id: data.id, tag: data.tag, edit_token: data.edit_token };
-      localStorage.setItem('threshold_profile', JSON.stringify(myProfile));
-      if (data.tag) localStorage.setItem('threshold_player_tag', data.tag);
-
-      liveStatusNote = data.status === 'NEW_BEST'
-        ? `NEW PERSONAL BEST FOR ${data.tag || 'YOU'}!`
-        : data.status === 'KEPT_BEST'
-          ? `KEPT BEST: ${formatDuration(data.wait_sec)}`
-          : '';
+      myScoreId = saved.id;
+      myEditToken = saved.edit_token;
+      myScoreCreatedAt = saved.created_at ? Date.parse(saved.created_at) : Date.now();
+      localStorage.setItem('threshold_last_score', JSON.stringify(saved));
+      liveStatusNote = '';
       await loadLiveLeaderboard();
     } catch (err) {
-      console.warn('Profile save failed:', err);
+      console.warn('Score submit failed:', err);
       liveStatusNote = 'OFFLINE — COULD NOT SAVE';
       refreshLeaderboardScreen();
     } finally {
@@ -123,7 +113,7 @@ window.initRoom4 = function (ctx) {
       liveStatusNote = '';
       leaderboard = rows.map((r, idx) => ({
         rank: idx + 1,
-        id: r.tag ? r.tag : r.subject_code,
+        id: r.tag ? `${r.tag}-${r.id}` : r.subject_code,
         feeds: r.feeds,
         waitSec: r.wait_sec,
         note: r.shrank ? 'MINIMIZED' : (r.feeds === 0 ? 'NO FEED' : ''),
@@ -138,6 +128,25 @@ window.initRoom4 = function (ctx) {
       refreshLeaderboardScreen();
     } finally {
       isFetchingBoard = false;
+    }
+  }
+
+  async function setMyArcadeTag(tag) {
+    if (!canEditTag()) return false;
+    try {
+      const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/set_score_tag`, {
+        method: 'POST',
+        headers: SB_HEADERS,
+        body: JSON.stringify({
+          p_id: myScoreId,
+          p_token: myEditToken,
+          p_tag: tag
+        })
+      });
+      if (!res.ok) return false;
+      return await res.json();
+    } catch {
+      return false;
     }
   }
 
@@ -657,7 +666,7 @@ window.initRoom4 = function (ctx) {
   scene.add(waitBayFloor, waitRail, waitingSheep1);
 
   // ---------------------------------------------------------------------------
-  // North Wall: Live Experiment Results Screen + Centered FIRE / ACTIVATE
+  // North Wall: Live Experiment Results Screen + FIRE / ACTIVATE + SET TAG
   // ---------------------------------------------------------------------------
   const screenMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
   const boardFrame = new THREE.Mesh(new THREE.BoxGeometry(4.8, 2.55, 0.14), steelMat);
@@ -669,16 +678,26 @@ window.initRoom4 = function (ctx) {
   const fireBtnMat = new THREE.MeshBasicMaterial({
     map: makeButtonTexture('WAITING FOR ROPE', '#151c20', '#58717a')
   });
-  const fireBtnHousing = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.5, 0.14), steelMat);
-  fireBtnHousing.position.set(ROOM4_CX, 0.56, ROOM4_CZ - 4.84);
-  const fireBtnFace = new THREE.Mesh(new THREE.PlaneGeometry(2.64, 0.4), fireBtnMat);
-  fireBtnFace.position.set(ROOM4_CX, 0.56, ROOM4_CZ - 4.76);
+  const fireBtnHousing = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.48, 0.14), steelMat);
+  fireBtnHousing.position.set(ROOM4_CX - 1.15, 0.56, ROOM4_CZ - 4.84);
+  const fireBtnFace = new THREE.Mesh(new THREE.PlaneGeometry(2.02, 0.38), fireBtnMat);
+  fireBtnFace.position.set(ROOM4_CX - 1.15, 0.56, ROOM4_CZ - 4.76);
   fireBtnFace.userData = { interact: 'fireEnlargerBtn', room: 'room4' };
 
-  scene.add(boardFrame, screenMesh, fireBtnHousing, fireBtnFace);
-  interactables.push(screenMesh, fireBtnFace);
+  const tagBtnMat = new THREE.MeshBasicMaterial({
+    map: makeButtonTexture('SET 3-LETTER TAG', '#151c20', '#58717a')
+  });
+  const tagBtnHousing = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.48, 0.14), steelMat);
+  tagBtnHousing.position.set(ROOM4_CX + 1.15, 0.56, ROOM4_CZ - 4.84);
+  const tagBtnFace = new THREE.Mesh(new THREE.PlaneGeometry(2.02, 0.38), tagBtnMat);
+  tagBtnFace.position.set(ROOM4_CX + 1.15, 0.56, ROOM4_CZ - 4.76);
+  tagBtnFace.userData = { interact: 'setTagBtn', room: 'room4' };
+
+  scene.add(boardFrame, screenMesh, fireBtnHousing, fireBtnFace, tagBtnHousing, tagBtnFace);
+  interactables.push(screenMesh, fireBtnFace, tagBtnFace);
 
   let lastSecShown = -1;
+  let lastTagSecShown = -1;
   function updateFireButtonUI() {
     if (fireBtnMat.map) fireBtnMat.map.dispose();
     if (doorPhase === 'aimed') {
@@ -697,6 +716,17 @@ window.initRoom4 = function (ctx) {
     fireBtnMat.needsUpdate = true;
   }
 
+  function updateTagButtonUI() {
+    if (tagBtnMat.map) tagBtnMat.map.dispose();
+    if (canEditTag()) {
+      const rem = Math.max(0, Math.ceil((myScoreCreatedAt + 120000 - Date.now()) / 1000));
+      tagBtnMat.map = makeButtonTexture(`SET TAG (${rem}S)`, '#2e2712', '#ffd166');
+    } else {
+      tagBtnMat.map = makeButtonTexture('TAG LOCKED', '#151c20', '#58717a');
+    }
+    tagBtnMat.needsUpdate = true;
+  }
+
   function refreshLeaderboardScreen() {
     if (typeof getRoom1Stats === 'function') {
       const s = getRoom1Stats();
@@ -706,6 +736,7 @@ window.initRoom4 = function (ctx) {
     screenMat.map = makeLeaderboardTexture();
     screenMat.needsUpdate = true;
     updateFireButtonUI();
+    updateTagButtonUI();
   }
 
   // Initial load so the screen has live data even before entering Room 4
@@ -952,6 +983,35 @@ window.initRoom4 = function (ctx) {
           messageText = 'WAITING FOR ROPE TO FINISH RETRACTING.';
           messageTimer = 2.6;
         }
+      } else if (type === 'setTagBtn') {
+        if (!canEditTag()) {
+          playConsoleBeep(240);
+          messageText = '2-MINUTE TAG WINDOW EXPIRED (OR NO RUN LOGGED).';
+          messageTimer = 2.8;
+          return;
+        }
+        if (document.exitPointerLock) document.exitPointerLock();
+        const input = window.prompt('Enter your 3-letter arcade tag (A-Z only):', '');
+        if (!input) return;
+        const clean = input.trim().toUpperCase();
+        if (!/^[A-Z]{3}$/.test(clean)) {
+          playConsoleBeep(240);
+          messageText = 'TAG MUST BE EXACTLY 3 LETTERS (A-Z).';
+          messageTimer = 3.0;
+          return;
+        }
+        setMyArcadeTag(clean).then((ok) => {
+          if (ok) {
+            playConsoleBeep(840);
+            messageText = `TAG UPDATED TO ${clean}!`;
+            messageTimer = 3.0;
+            loadLiveLeaderboard();
+          } else {
+            playConsoleBeep(240);
+            messageText = 'TAG REJECTED (BLOCKED WORD OR WINDOW CLOSED).';
+            messageTimer = 3.2;
+          }
+        });
       } else if (type === 'resultsScreen') {
         viewPage = (viewPage + 1) % 3;
         refreshLeaderboardScreen();
@@ -994,6 +1054,9 @@ window.initRoom4 = function (ctx) {
         if (doorPhase === 'primed') return 'AIM LASER AT DOOR 04 FIRST';
         return 'ENLARGER STANDBY';
       }
+      if (target === 'setTagBtn') {
+        return canEditTag() ? 'CLICK/TAP TO SET 3-LETTER TAG' : 'TAG EDIT WINDOW LOCKED';
+      }
       if (target === 'resultsScreen') {
         return 'CLICK/TAP TO CYCLE / REFRESH LIVE RESULTS';
       }
@@ -1011,6 +1074,13 @@ window.initRoom4 = function (ctx) {
     },
     update(dt, tSec) {
       if (messageTimer > 0) messageTimer -= dt;
+
+      // Update countdown on the SET TAG button once per second while window is open
+      const tagSec = canEditTag() ? Math.ceil((myScoreCreatedAt + 120000 - Date.now()) / 1000) : 0;
+      if (tagSec !== lastTagSecShown) {
+        lastTagSecShown = tagSec;
+        updateTagButtonUI();
+      }
 
       if (typeof getRoom1Stats === 'function') {
         const s = getRoom1Stats();
